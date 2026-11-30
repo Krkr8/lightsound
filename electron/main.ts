@@ -5,16 +5,26 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
-import { registry, type Ctx } from "./commands";
+import { LoginGate, registry, type Ctx, type Runtime } from "./commands";
 import { startServer } from "./server";
 import { SettingsStore } from "./core/settings";
 import { TokenStore } from "./core/tokens";
+import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
+import { Budget } from "./core/budget";
+import { WebApi } from "./core/webapi";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
 const settings = new SettingsStore();
-let tokens: TokenStore | null = null;
+const noEncryption = { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => "" };
+const electronCipher = {
+  isAvailable: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (s: string) => safeStorage.encryptString(s),
+  decrypt: (b: Buffer) => safeStorage.decryptString(b),
+};
+// Starts memory-only; initTokens swaps in the encrypted store once the app is ready.
+let tokens = new TokenStore(join(homedir(), ".config", "lightsound"), noEncryption);
 
 const migrateIo: MigrateIo = {
   secretTool: (args) =>
@@ -27,11 +37,7 @@ const migrateIo: MigrateIo = {
 /** Opens the token store and moves a 0.x sign-in over once. Never blocks or fails startup. */
 async function initTokens(): Promise<void> {
   try {
-    tokens = new TokenStore(app.getPath("userData"), {
-      isAvailable: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (s) => safeStorage.encryptString(s),
-      decrypt: (b) => safeStorage.decryptString(b),
-    });
+    tokens = new TokenStore(app.getPath("userData"), electronCipher);
     const r = await migrateFromLegacy(migrateIo, tokens, settings, join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "lightsound"));
     if (r === "failed") console.warn("could not migrate the 0.x sign-in; showing sign-in instead");
   } catch (err) {
@@ -51,12 +57,32 @@ function openExternal(url: string): void {
   }
 }
 
+const emit = (event: string, payload: unknown): void => win?.webContents.send("ls:event", event, payload);
+const auth = new Auth(
+  {
+    load: (k) => tokens.load(k),
+    save: (k, t) => tokens.save(k, t),
+    clear: (k) => tokens.clear(k),
+  } as TokenStore,
+  (kind) => (kind === "metadata" ? METADATA_CLIENT_ID : settings.get().client_id),
+);
+auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
+const api = new WebApi(auth, { budget: new Budget((e, p) => emit(e, p)) });
+const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null };
+
 const ctx: Ctx = {
-  emit: (event, payload) => win?.webContents.send("ls:event", event, payload),
+  emit,
   settings,
   get window() {
     return win;
   },
+  api,
+  auth,
+  tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
+  runtime,
+  poke: () => {}, // Task 13: wakes the poller
+  signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
+  login: new LoginGate(),
 };
 
 /** Only accept IPC from the main frame of our own window. */
@@ -137,6 +163,7 @@ async function createWindow(): Promise<void> {
   }
 
   await win.loadURL(url);
+  emit("startup-done", null);
 }
 
 if (!app.requestSingleInstanceLock()) {

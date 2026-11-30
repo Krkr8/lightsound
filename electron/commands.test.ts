@@ -1,0 +1,208 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { dispatch } from "./bridge";
+import { registry, type Ctx } from "./commands";
+import { DEFAULT_SETTINGS, type Settings } from "./core/settings";
+import type { Token } from "./core/types";
+
+const goodToken: Token = { access: "a", refresh: "r", expiresAt: 9e9, scopes: ["streaming", "user-read-email", "user-read-private"] };
+
+function fake(over: { engine?: string | null; remote?: boolean; playing?: boolean; tokens?: Partial<Record<string, Token>> } = {}) {
+  const events: [string, unknown][] = [];
+  let settings: Settings = { ...DEFAULT_SETTINGS, client_id: "0123456789abcdef0123456789abcdef" };
+  const calls: [string, ...unknown[]][] = [];
+  const api = new Proxy(
+    {},
+    {
+      get: (_t, name: string) => async (...a: unknown[]) => {
+        calls.push([name, ...a]);
+        return name === "libraryContains" ? [true] : undefined;
+      },
+    },
+  );
+  const stored = { ...over.tokens };
+  const ctx = {
+    emit: (e: string, p: unknown) => void events.push([e, p]),
+    settings: { get: () => ({ ...settings }), update: (p: Partial<Settings>) => (settings = { ...settings, ...p }) },
+    window: null,
+    api,
+    auth: { accessToken: vi.fn(async () => "tok") },
+    tokens: {
+      load: (k: string) => stored[k] ?? null,
+      save: (k: string, t: Token) => void (stored[k] = t),
+      clear: (k?: string) => (k ? delete stored[k] : Object.keys(stored).forEach((x) => delete stored[x])),
+    },
+    runtime: {
+      engineDeviceId: over.engine === undefined ? "dev1" : over.engine,
+      remoteActive: over.remote ?? false,
+      lastState: over.playing === undefined ? null : { playing: over.playing, volume: 0 },
+    },
+    poke: vi.fn(),
+    signIn: vi.fn(async () => goodToken),
+    login: { begin: () => new AbortController().signal, cancel: vi.fn() },
+  } as unknown as Ctx;
+  return { ctx, events, calls, stored };
+}
+const run = (c: Ctx, name: string, args: Record<string, unknown> = {}) => dispatch(registry, c, name, args);
+
+describe("registry", () => {
+  it("every api command in ipc.ts has a registry entry", () => {
+    const src = readFileSync(new URL("../src/lib/ipc.ts", import.meta.url), "utf8");
+    const names = [...src.matchAll(/invoke<[^>]*(?:<[^>]*>)?[^>]*>\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(40);
+    for (const n of names) expect(Object.hasOwn(registry, n), n).toBe(true);
+  });
+  it("has the new engine commands", () => {
+    for (const n of ["engine_ready", "engine_gone", "access_token", "rename_device"]) expect(registry).toHaveProperty(n);
+  });
+});
+
+describe("local controls go to the renderer", () => {
+  it("toggle, next, prev, seek and volume emit engine-command and make no Web API call", async () => {
+    const { ctx, events, calls } = fake();
+    await run(ctx, "toggle_play");
+    await run(ctx, "next");
+    await run(ctx, "prev");
+    await run(ctx, "seek", { positionMs: 1234 });
+    await run(ctx, "set_volume", { volume: 40000 });
+    expect(events.filter(([e]) => e === "engine-command").map(([, p]) => p)).toEqual([
+      { op: "toggle" },
+      { op: "next" },
+      { op: "prev" },
+      { op: "seek", value: 1234 },
+      { op: "volume", value: 40000 },
+    ]);
+    expect(calls).toEqual([]);
+    expect(ctx.settings.get().volume).toBe(40000);
+  });
+});
+
+describe("remote controls use the Web API on the active device", () => {
+  it("sends to device null and emits no engine-command", async () => {
+    const { ctx, events, calls } = fake({ remote: true, playing: true });
+    await run(ctx, "toggle_play");
+    await run(ctx, "next");
+    await run(ctx, "prev");
+    await run(ctx, "seek", { positionMs: 5 });
+    await run(ctx, "set_volume", { volume: 65535 });
+    expect(calls).toEqual([["pauseOn", null], ["nextOn", null], ["previousOn", null], ["seekOn", null, 5], ["volumeOn", null, 100]]);
+    expect(events.some(([e]) => e === "engine-command")).toBe(false);
+    expect(ctx.poke).toHaveBeenCalled();
+  });
+  it("toggle resumes when paused", async () => {
+    const { ctx, calls } = fake({ remote: true, playing: false });
+    await run(ctx, "toggle_play");
+    expect(calls).toEqual([["playOn", null]]);
+  });
+});
+
+describe("Web API only commands aim at the SDK device", () => {
+  it("play_context, play_tracks, shuffle and repeat", async () => {
+    const { ctx, calls, events } = fake();
+    await run(ctx, "play_context", { contextUri: "spotify:album:a", trackUri: "spotify:track:t" });
+    await run(ctx, "play_tracks", { uris: ["spotify:track:1"], startUri: null });
+    await run(ctx, "set_shuffle", { on: true });
+    await run(ctx, "set_repeat", { mode: "track" });
+    expect(calls).toEqual([
+      ["playOn", "dev1", { context_uri: "spotify:album:a", offset: { uri: "spotify:track:t" } }],
+      ["playOn", "dev1", { uris: ["spotify:track:1"] }],
+      ["shuffleOn", "dev1", true],
+      ["repeatOn", "dev1", "track"],
+    ]);
+    expect(events).toEqual([]);
+  });
+  it("says so while the player is starting", async () => {
+    const { ctx } = fake({ engine: null });
+    await expect(run(ctx, "play_context", { contextUri: "x" })).rejects.toBe("The player is still starting. Try again in a moment.");
+    await expect(run(ctx, "toggle_play")).rejects.toBe("The player is still starting. Try again in a moment.");
+  });
+  it("refuses an empty track list", async () => {
+    await expect(run(fake().ctx, "play_tracks", { uris: [] })).rejects.toBe("Nothing to play.");
+  });
+});
+
+describe("engine commands", () => {
+  it("engine_ready and engine_gone track the device id", async () => {
+    const { ctx } = fake({ engine: null });
+    await run(ctx, "engine_ready", { deviceId: "abc" });
+    expect(ctx.runtime.engineDeviceId).toBe("abc");
+    expect(await run(ctx, "engine_status")).toEqual({ state: "ready" });
+    await run(ctx, "engine_gone");
+    expect(ctx.runtime.engineDeviceId).toBeNull();
+    expect(await run(ctx, "engine_status")).toBeNull();
+    await expect(run(ctx, "engine_ready", { deviceId: "" })).rejects.toBeTruthy();
+  });
+  it("access_token returns the Web API token", async () => {
+    const { ctx } = fake();
+    expect(await run(ctx, "access_token")).toBe("tok");
+    expect(ctx.auth.accessToken).toHaveBeenCalledWith("webapi");
+  });
+});
+
+describe("rename_device", () => {
+  it("stores the cleaned name and announces the effective one", async () => {
+    const { ctx, events } = fake();
+    const s = (await run(ctx, "rename_device", { name: "  Desk " })) as Settings;
+    expect(s.device_name).toBe("Desk");
+    expect(events).toContainEqual(["device-renamed", { name: "Desk" }]);
+    await run(ctx, "rename_device", { name: "" });
+    expect(ctx.settings.get().device_name).toBeNull();
+    expect(events.at(-1)).toEqual(["device-renamed", { name: "LightSound" }]);
+  });
+  it("rejects bad names without saving", async () => {
+    const { ctx } = fake();
+    await expect(run(ctx, "rename_device", { name: "a\nb" })).rejects.toMatch(/line breaks/);
+    expect(ctx.settings.get().device_name).toBeNull();
+  });
+});
+
+describe("auth_status", () => {
+  it("reflects tokens and scopes", async () => {
+    expect(await run(fake().ctx, "auth_status")).toEqual({ hasClientId: true, streaming: false, streamingSaved: false, needsReconnect: false, library: false });
+    const t = fake({ tokens: { webapi: { ...goodToken, scopes: ["user-read-email"] }, metadata: goodToken } });
+    expect(await run(t.ctx, "auth_status")).toEqual({ hasClientId: true, streaming: true, streamingSaved: true, needsReconnect: true, library: true });
+  });
+});
+
+describe("sign-in and settings", () => {
+  it("save_client_id validates and stores", async () => {
+    const { ctx } = fake();
+    await expect(run(ctx, "save_client_id", { clientId: "nope" })).rejects.toMatch(/Client ID/);
+    await run(ctx, "save_client_id", { clientId: " 11111111111111111111111111111111 " });
+    expect(ctx.settings.get().client_id).toBe("11111111111111111111111111111111");
+  });
+  it("connect_library needs a Client ID, then stores the web token", async () => {
+    const { ctx, stored } = fake();
+    await run(ctx, "connect_library");
+    expect(stored.webapi).toEqual(goodToken);
+    ctx.settings.update({ client_id: null });
+    await expect(run(ctx, "connect_library")).rejects.toBe("Add your Client ID first.");
+  });
+  it("connect_playback runs the metadata sign-in once", async () => {
+    const { ctx, stored, events } = fake();
+    await run(ctx, "connect_playback");
+    expect(stored.metadata).toEqual(goodToken);
+    expect(events).toContainEqual(["player-connected", null]);
+    await run(ctx, "connect_playback");
+    expect(ctx.signIn).toHaveBeenCalledTimes(1);
+  });
+  it("log_out forgets everything", async () => {
+    const { ctx, stored } = fake({ tokens: { webapi: goodToken, metadata: goodToken } });
+    await run(ctx, "log_out");
+    expect(stored).toEqual({});
+    expect(ctx.settings.get().client_id).toBeNull();
+    expect(ctx.runtime.engineDeviceId).toBeNull();
+  });
+  it("update_settings ignores engine", async () => {
+    const { ctx } = fake();
+    const s = (await run(ctx, "update_settings", { engine: "librespot", closeToTray: true })) as Settings;
+    expect(s.close_to_tray).toBe(true);
+    expect(s.engine).toBe("browser");
+  });
+  it("later-task commands answer plainly", async () => {
+    const { ctx } = fake();
+    await expect(run(ctx, "lyrics", {})).rejects.toBe("Lyrics aren't available yet");
+    await expect(run(ctx, "check_update")).rejects.toBe("Updates aren't set up yet");
+    expect(await run(ctx, "artist_top_tracks", { id: "x" })).toEqual([]);
+  });
+});
