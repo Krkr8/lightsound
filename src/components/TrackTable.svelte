@@ -205,7 +205,7 @@
   .title-cell { display: flex; gap: var(--sp-12); align-items: center; min-width: 0; align-self: stretch; }
   .text { display: flex; flex-direction: column; min-width: 0; }
   .compact .text { flex-direction: row; align-items: baseline; gap: var(--sp-8); }
-  .name { font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text); }
+  .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
   .artists { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
   .row:hover .artists, .row:hover .muted, .row.selected .artists { color: var(--text); }
   .e {

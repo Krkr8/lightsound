@@ -259,7 +259,7 @@
   .flush { margin: 0 calc(-1 * var(--spacing)); }
   .flush :global(.table) { padding-bottom: 0; }
   .center { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 96px 24px; color: var(--text-2); }
-  .center h2 { color: var(--text); margin: 16px 0 4px; font-size: 22px; max-width: 520px; overflow-wrap: anywhere; }
+  .center h2 { color: var(--text); margin: 16px 0 4px; font-size: 22px; line-height: 1.3; max-width: 520px; overflow-wrap: anywhere; }
   .center p { margin: 0; }
   .hint { color: var(--text-2); }
   .more { display: flex; justify-content: center; margin-top: 16px; }

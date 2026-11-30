@@ -30,7 +30,7 @@
   .play { position: absolute; inset: 0; display: none; place-items: center; border-radius: 4px; background: rgba(0, 0, 0, 0.5); color: var(--text); }
   .row:hover .play { display: grid; }
   .text { display: flex; flex-direction: column; min-width: 0; }
-  .name { font-size: var(--fs-md); line-height: var(--lh-md); }
+  .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); }
   .current .name { color: var(--accent); }
   .artists { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
 </style>

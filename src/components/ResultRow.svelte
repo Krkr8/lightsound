@@ -73,7 +73,7 @@
   .text { display: flex; flex-direction: column; min-width: 0; }
   .title, .sub { display: flex; min-width: 0; font-size: var(--fs-md); }
   .title > span, .sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .title > span { font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text); }
+  .title > span { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
   .big .title { line-height: 29px; }
   .big .title > span { font-size: var(--fs-xl); line-height: 29px; font-weight: var(--fw-bold); }
   .sub { margin-top: 2px; }
@@ -88,7 +88,7 @@
   .add:hover { color: var(--text); transform: scale(var(--hover-scale)); }
   .big-play {
     position: absolute; right: 16px; top: 50%; translate: 0 -50%; width: 48px; height: 48px; border-radius: 50%;
-    display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); opacity: 0; transition: opacity var(--dur-fast);
+    display: grid; place-items: center; background: var(--text); color: #000; opacity: 0; transition: opacity var(--dur-fast);
   }
   .row:hover .big-play, .big-play:focus-visible { opacity: 1; }
   @container main (max-width: 600px) { .pill { display: none; } }

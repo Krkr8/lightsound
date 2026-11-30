@@ -6,8 +6,11 @@
     oncommit,
     oninput,
     disabled = false,
+    knob = false,
   }: {
     value: number; max: number; label: string; oncommit: (v: number) => void; oninput?: (v: number) => void; disabled?: boolean;
+    /** Always show the white knob (the volume slider), not only on hover. */
+    knob?: boolean;
   } = $props();
 
   let dragging = $state(false);
@@ -23,6 +26,7 @@
   step="any"
   aria-label={label}
   {disabled}
+  class:knob
   value={shown}
   style:--pct="{pct}%"
   oninput={(e) => {
@@ -50,10 +54,10 @@
   input::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 2px;
-    background: linear-gradient(to right, var(--text) var(--pct), rgba(255, 255, 255, 0.3) var(--pct));
+    background: linear-gradient(to right, var(--text) var(--pct), var(--slider-track) var(--pct));
   }
   input:hover:not(:disabled)::-webkit-slider-runnable-track {
-    background: linear-gradient(to right, var(--accent) var(--pct), rgba(255, 255, 255, 0.3) var(--pct));
+    background: linear-gradient(to right, var(--accent) var(--pct), var(--slider-track) var(--pct));
   }
   input::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -64,8 +68,9 @@
     background: var(--text);
     opacity: 0;
   }
-  input:hover:not(:disabled)::-webkit-slider-thumb, input:focus-visible::-webkit-slider-thumb { opacity: 1; }
-  input::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
+  input:hover:not(:disabled)::-webkit-slider-thumb, input:focus-visible::-webkit-slider-thumb,
+  input.knob::-webkit-slider-thumb { opacity: 1; }
+  input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--slider-track); }
   input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--text); }
   input::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--text); }
 </style>

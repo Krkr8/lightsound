@@ -83,7 +83,7 @@
     canvas ??= document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     if (!ctx) return text.length * 55;
-    ctx.font = `800 96px "Figtree Variable", sans-serif`;
+    ctx.font = `700 96px "Poppins", sans-serif`;
     return ctx.measureText(text).width;
   }
   let fontsReady = $state(false);
@@ -212,10 +212,10 @@
   .action-row.narrow { height: 48px; }
   .play {
     flex: none; border-radius: var(--radius-pill); display: grid; place-items: center;
-    background: var(--accent); color: var(--accent-ink);
-    transition: transform var(--dur-fast) var(--ease), background var(--dur-fast);
+    background: var(--text); color: #000;
+    transition: transform var(--dur-fast) var(--ease);
   }
-  .play:hover:not(:disabled) { background: var(--accent-hover); transform: scale(var(--hover-scale)); }
+  .play:hover:not(:disabled) { transform: scale(var(--hover-scale)); }
   .play:disabled { opacity: 0.4; }
   .play.small { width: 48px; height: 48px; }
   .action { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-8); color: var(--text-2); border-radius: var(--radius-pill); }

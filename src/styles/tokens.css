@@ -1,9 +1,9 @@
-/* Design tokens. Values measured from Spotify desktop 1.2.95 at 1536×794 (tools/measure); the
-   brand is ours: violet where Spotify uses green, Figtree instead of Spotify's font. */
+/* Design tokens. Sizes measured from Spotify desktop 1.2.95 at 1536×794 (tools/measure); the look
+   (colours, Poppins, large panel corners) follows the reference design in the spec's "Look". */
 :root {
   /* Greys and overlays */
   --bg: #000000;
-  --panel: #121212;
+  --panel: #080808;
   --elevated: #1f1f1f;
   --elevated-press: #191919;
   --hover: #2a2a2a;
@@ -13,16 +13,30 @@
   --tinted-press: rgba(255, 255, 255, 0.21);
   --divider: rgba(255, 255, 255, 0.1);
   --text: #ffffff;
-  --text-2: #b3b3b3;
-  --text-3: #7c7c7c;
+  --text-2: #9b9b9b;
+  --text-3: #5d5d5d;
   --danger: #f3727f;
   --shadow-overlay: 0 4px 12px 0 rgba(0, 0, 0, 0.3);
   --panel-2: var(--elevated); /* old name */
 
-  /* Accent (ours) */
-  --accent: #7c5cff;
-  --accent-hover: #9479ff;
-  --accent-ink: #0b0618;
+  /* Reference look: the light search field, player bar line and slider, liked heart, tiles */
+  --search-bg: #f1f1f1;
+  --search-text: #000000;
+  --search-placeholder: #6b6b6b;
+  --progress: #0c1b6a;
+  --slider-track: #414141;
+  --liked: #f21c2c;
+  --tile-1: #c30dd2; /* magenta */
+  --tile-2: #c71b1b; /* red */
+  --tile-3: #7d25ed; /* purple */
+  --tile-4: #207c29; /* green */
+  --tile-5: #121f4a; /* navy */
+  --tile-6: #35827d; /* teal */
+
+  /* Accent (ours): a bright navy, so focus rings and selected states show on black */
+  --accent: #3d5afe;
+  --accent-hover: #5c74ff;
+  --accent-ink: #ffffff;
 
   /* Spacing scale */
   --sp-2: 2px;
@@ -38,9 +52,9 @@
   --gap: 8px;
 
   /* Radii */
-  --radius: 8px;      /* panels */
-  --radius-card: 6px; /* cards, list rows */
-  --radius-sm: 4px;   /* images, track rows, shortcuts */
+  --radius: 16px;     /* panels */
+  --radius-card: 6px; /* cards, list rows, home shortcut tiles */
+  --radius-sm: 4px;   /* images, track rows */
   --radius-xs: 2px;
   --radius-pill: 9999px;
 
@@ -68,7 +82,7 @@
   --control-lg: 56px;
 
   /* Type */
-  --font: "Figtree Variable", system-ui, sans-serif;
+  --font: "Poppins", system-ui, sans-serif;
   --fs-xs: 12px;   --lh-xs: 16.5px;
   --fs-sm: 14px;   --lh-sm: 19px;
   --fs-md: 16px;   --lh-md: 22px;
@@ -78,8 +92,10 @@
   --fs-3xl: 48px;  --lh-3xl: 58px;
   --fs-hero: 96px; --lh-hero: 115px;
   --fw-regular: 400;
+  --fw-medium: 500;   /* names in lists and rows */
+  --fw-semibold: 600; /* card titles */
   --fw-bold: 700;
-  --fw-black: 800;
+  --fw-black: 700; /* Poppins is bundled up to 700 */
 
   /* Motion */
   --dur-fast: 100ms;

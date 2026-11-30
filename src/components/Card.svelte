@@ -45,7 +45,7 @@
   .art { position: relative; display: block; border-radius: var(--radius-card); overflow: hidden; }
   .round .art { border-radius: 50%; }
   .art :global(img), .art :global(div) { width: 100% !important; height: auto !important; aspect-ratio: 1; }
-  .title { margin-top: var(--sp-8); font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text); }
+  .title { margin-top: var(--sp-8); font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-semibold); color: var(--text); }
   .sub {
     margin-top: var(--sp-4); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2);
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -54,10 +54,10 @@
   .overlay { position: absolute; top: 12px; left: 12px; right: 12px; aspect-ratio: 1; pointer-events: none; }
   .play {
     position: absolute; right: 8px; bottom: 8px; width: var(--control-md); height: var(--control-md); border-radius: 50%;
-    display: grid; place-items: center; background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; background: var(--text); color: #000;
     box-shadow: 0 8px 8px rgba(0, 0, 0, 0.3); pointer-events: auto;
     opacity: 0; translate: 0 8px; transition: opacity 0.2s, translate 0.2s;
   }
   .card:hover .play, .play:focus-visible { opacity: 1; translate: 0 0; }
-  .play:hover { background: var(--accent-hover); transform: scale(1.04); }
+  .play:hover { transform: scale(var(--hover-scale)); }
 </style>

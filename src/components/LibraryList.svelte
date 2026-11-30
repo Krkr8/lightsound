@@ -92,7 +92,7 @@
   .row.active { background: var(--tinted-hover); }
   .art { flex: none; display: block; }
   .text { display: flex; flex-direction: column; min-width: 0; }
-  .name { font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text); }
+  .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
   .meta { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
   /* Compact: one 32 px line, "Name • Type". */
   .compact .row { height: var(--row-h-compact); padding: 0 var(--sp-8); }

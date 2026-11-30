@@ -27,6 +27,7 @@
   // A player that is down never looks like it is playing.
   const playing = $derived(s.playing && !blocked);
   const position = $derived(blocked ? Math.min(s.positionMs, s.durationMs) : player.position);
+  const linePct = $derived(s.durationMs > 0 ? Math.min(100, Math.max(0, (position / s.durationMs) * 100)) : 0);
 
   const liked = $derived(s.trackUri ? likes.has(s.trackUri) : false);
   // Re-run only when the song changes (a derived primitive; the state object changes on every event).
@@ -81,6 +82,7 @@
 </script>
 
 <footer data-region="player-bar">
+  <div class="line" aria-hidden="true" style:width="{linePct}%"></div>
   <div class="now" data-region="player-widget">
     {#if s.trackUri}
       <button class="cover" class:on={ui.rightOpen && ui.rightTab === "playing"} aria-label="Now playing view"
@@ -147,7 +149,7 @@
       <button class="icon mute" aria-label={s.volume === 0 ? "Unmute" : "Mute"} data-region="player-mute" onclick={toggleMute}>
         {#if s.volume === 0}<VolumeX size={16} />{:else if s.volume < MAX_VOL / 3}<Volume size={16} />{:else if s.volume < (MAX_VOL * 2) / 3}<Volume1 size={16} />{:else}<Volume2 size={16} />{/if}
       </button>
-      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" oncommit={(v) => run(api.setVolume(v))} /></div>
+      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" knob oncommit={(v) => run(api.setVolume(v))} /></div>
     </div>
     <button class="icon side full-btn" aria-label="Enter Full screen" disabled={!s.trackUri} onclick={() => (full = true)}>
       <Maximize2 size={16} />
@@ -162,15 +164,21 @@
      progress row 16.5 px with 50 px times; right buttons back to back, volume 93 px. */
   footer {
     grid-area: player;
+    position: relative;
     display: grid;
     grid-template-columns: 30% 40% 30%;
     align-items: center;
     height: var(--player-h);
+    background: var(--panel);
+    border-radius: var(--radius);
+    overflow: clip;
   }
+  /* The reference's thin navy line along the top edge: how far into the song we are. */
+  .line { position: absolute; top: 0; left: 0; height: 3px; background: var(--progress); pointer-events: none; }
   .now { display: flex; align-items: center; min-width: 0; margin-left: var(--sp-8); }
   .cover { flex: none; border-radius: var(--radius-sm); overflow: hidden; margin-right: var(--sp-16); }
   .text { min-width: 0; }
-  .title { font-size: var(--fs-sm); line-height: 23px; }
+  .title { font-size: var(--fs-sm); line-height: 23px; font-weight: var(--fw-medium); }
   .artists { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); }
   .link { font-size: inherit; line-height: var(--lh-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .link:hover { text-decoration: underline; }

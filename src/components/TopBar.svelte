@@ -171,19 +171,20 @@
     width: min(474px, 50vw - 72px); height: var(--control-md);
     color: var(--text-2);
   }
-  .glass { position: absolute; left: 12px; top: 12px; display: grid; pointer-events: none; }
+  /* The one light element on the page: a light field with dark text and a dark glass. */
+  .glass { position: absolute; left: 12px; top: 12px; display: grid; pointer-events: none; color: var(--search-placeholder); }
   .search input {
     width: 100%; height: 100%; padding: 12px 96px 12px 48px; border: 0; outline: none;
-    border-radius: 500px; background: var(--elevated); color: var(--text);
-    font-size: var(--fs-md); line-height: var(--lh-md);
-    transition: background var(--dur-fast);
+    border-radius: var(--sp-8); background: var(--search-bg); color: var(--search-text);
+    font-size: var(--fs-sm); line-height: var(--lh-md);
+    transition: background var(--dur-fast), box-shadow var(--dur-fast);
   }
-  .search:hover input { background: var(--hover); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
-  .search input:focus { box-shadow: inset 0 0 0 2px var(--text); }
-  .search:focus-within .glass, .search:hover .glass { color: var(--text); }
-  .search input::placeholder { color: var(--text-2); }
-  .clear { position: absolute; right: 65px; top: 12px; display: grid; color: var(--text-2); }
-  .clear:hover { color: var(--text); }
+  .search:hover input { background: #ffffff; }
+  .search input:focus { background: #ffffff; box-shadow: 0 0 0 2px var(--accent); }
+  .search:focus-within .glass, .search:hover .glass { color: var(--search-text); }
+  .search input::placeholder { color: var(--search-placeholder); }
+  .clear { position: absolute; right: 65px; top: 12px; display: grid; color: var(--search-placeholder); }
+  .clear:hover { color: var(--search-text); }
   .end { display: flex; align-items: center; gap: var(--sp-8); }
   .me {
     width: var(--control-md); height: var(--control-md); border-radius: var(--radius-pill);

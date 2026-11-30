@@ -110,8 +110,14 @@
   .chips-bar { padding-top: 18px; padding-bottom: 14px; }
   .quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-8); margin-bottom: var(--sp-32); }
   @container main (max-width: 600px) { .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .tile { position: relative; height: 48px; border-radius: var(--radius-sm); background: var(--tinted); overflow: hidden; transition: background var(--dur-fast); }
-  .tile:hover { background: var(--tinted-hover); }
+  /* Shortcut tiles are the reference's saturated blocks, cycling through the six tile colours. */
+  .tile { position: relative; height: 48px; border-radius: var(--radius-card); background: var(--tile-1); overflow: hidden; }
+  .tile:nth-child(6n + 2) { background: var(--tile-2); }
+  .tile:nth-child(6n + 3) { background: var(--tile-3); }
+  .tile:nth-child(6n + 4) { background: var(--tile-4); }
+  .tile:nth-child(6n + 5) { background: var(--tile-5); }
+  .tile:nth-child(6n + 6) { background: var(--tile-6); }
+  .tile:hover { background-image: linear-gradient(var(--tinted), var(--tinted)); }
   .tile-main { display: flex; align-items: center; gap: var(--sp-8); width: 100%; height: 100%; text-align: left; }
   .name {
     margin-right: var(--sp-8); font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-bold); color: var(--text);
@@ -120,7 +126,7 @@
   .tile-play {
     position: absolute; right: 8px; top: 50%; translate: 0 -50%;
     width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-    background: var(--accent); color: var(--accent-ink); opacity: 0; transition: opacity var(--dur-fast);
+    background: var(--text); color: #000; opacity: 0; transition: opacity var(--dur-fast);
   }
   .tile:hover .tile-play, .tile-play:focus-visible { opacity: 1; }
   .empty { color: var(--text-2); max-width: 520px; line-height: 1.5; }
