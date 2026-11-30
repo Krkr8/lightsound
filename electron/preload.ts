@@ -1,9 +1,10 @@
+import { fromEnvelope, type Envelope } from "./bridge";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 // Exactly the window.lightsound shape; no raw ipcRenderer is exposed.
 contextBridge.exposeInMainWorld("lightsound", {
-  invoke: (cmd: string, args?: Record<string, unknown>): Promise<unknown> =>
-    ipcRenderer.invoke("ls:invoke", String(cmd), args ?? {}),
+  invoke: async (cmd: string, args?: Record<string, unknown>): Promise<unknown> =>
+    fromEnvelope((await ipcRenderer.invoke("ls:invoke", String(cmd), args ?? {})) as Envelope),
   listen: (event: string, cb: (payload: unknown) => void): (() => void) => {
     const name = String(event);
     const wrapper = (_e: IpcRendererEvent, ev: string, payload: unknown) => {

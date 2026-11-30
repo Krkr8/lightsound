@@ -1,14 +1,15 @@
-import { app, BrowserWindow, components, ipcMain, shell, type WebContents } from "electron";
+import { app, BrowserWindow, components, dialog, ipcMain, session, shell, type WebContents } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { dispatch } from "./bridge";
+import { dispatch, toEnvelope } from "./bridge";
+import { allowPermission, startupFailureMessage } from "./security";
 import { registry, type Ctx } from "./commands";
 import { startServer } from "./server";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
 let win: BrowserWindow | null = null;
-let closeServer: (() => Promise<void>) | null = null;
+let closeServer = null as (() => Promise<void>) | null;
 
 /** http(s) goes to the system browser; everything else is dropped. */
 function openExternal(url: string): void {
@@ -47,8 +48,8 @@ function trusted(sender: WebContents): boolean {
 
 function registerIpc(): void {
   ipcMain.handle("ls:invoke", (e, cmd, args) => {
-    if (!trusted(e.sender)) throw "Untrusted sender";
-    return dispatch(registry, ctx, cmd, args);
+    if (!trusted(e.sender)) return { ok: false, error: "Untrusted sender" };
+    return toEnvelope(dispatch(registry, ctx, cmd, args));
   });
   ipcMain.handle("ls:open-external", (e, url) => {
     if (trusted(e.sender)) openExternal(String(url));
@@ -71,6 +72,14 @@ async function createWindow(): Promise<void> {
     url = `http://127.0.0.1:${server.port}/index.html`;
   }
   const origin = new URL(url).origin;
+
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    cb(allowPermission(permission, details.requestingUrl ? new URL(details.requestingUrl).origin : "", origin));
+  });
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
+    allowPermission(permission, requestingOrigin, origin),
+  );
 
   win = new BrowserWindow({
     width: 1280,
@@ -128,7 +137,19 @@ if (!app.requestSingleInstanceLock()) {
   registerIpc();
   void (async () => {
     await app.whenReady();
-    await components.whenReady();
-    await createWindow();
+    try {
+      await components.whenReady();
+    } catch (err) {
+      // Offline first run: the interface works without playback, so carry on.
+      console.error("Widevine is not ready:", err);
+    }
+    try {
+      await createWindow();
+    } catch (err) {
+      console.error(err);
+      dialog.showErrorBox("LightSound", startupFailureMessage(err));
+      await closeServer?.();
+      app.quit();
+    }
   })();
 }

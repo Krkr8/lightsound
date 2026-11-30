@@ -17,3 +17,20 @@ export async function dispatch(
     throw e instanceof Error ? e.message : String(e);
   }
 }
+
+export type Envelope = { ok: true; value: unknown } | { ok: false; error: string };
+
+/** Wrap a dispatch result so Electron's own "Error invoking remote method" text never reaches the page. */
+export async function toEnvelope(p: Promise<unknown>): Promise<Envelope> {
+  try {
+    return { ok: true, value: await p };
+  } catch (e) {
+    return { ok: false, error: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Preload side: return the value or throw exactly the command's error string. */
+export function fromEnvelope(env: Envelope): unknown {
+  if (env && env.ok === true) return env.value;
+  throw env && env.ok === false ? String(env.error) : "Invalid response";
+}
