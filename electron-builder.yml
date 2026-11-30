@@ -17,6 +17,7 @@ linux:
   target: [deb, rpm]
   icon: build/icons
   category: Audio
+  syncDesktopName: true
   packageCategory: sound
   maintainer: LightSound <noreply@users.noreply.github.com>
   synopsis: A lightweight Spotify Premium client

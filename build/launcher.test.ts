@@ -35,3 +35,24 @@ describe("launcher", () => {
     expect(lines.slice(1)).toEqual(["ARG=--flag", "ARG=a b", "ARG=c"]);
   });
 });
+
+describe("packaging config", () => {
+  const read = (f: string) => readFileSync(join(__dirname, f), "utf8");
+  it("ships the launcher as /usr/bin/lightsound in both packages", () => {
+    const cfg = read("../electron-builder.yml");
+    expect(cfg.match(/build\/lightsound\.sh=\/usr\/bin\/lightsound/g)).toHaveLength(2);
+  });
+  it("points the .desktop Exec at the launcher and keeps the sandbox bit", () => {
+    const s = read("after-install.sh");
+    expect(s).toContain("Exec=lightsound %U");
+    expect(s).toContain("chmod 4755 /opt/LightSound/chrome-sandbox");
+  });
+  it("after-remove never deletes the launcher", () => {
+    expect(read("after-remove.sh")).not.toMatch(/\brm\b/);
+  });
+  it("desktopName, desktop file name and WM class are consistent", () => {
+    const pkg = JSON.parse(read("../package.json"));
+    expect(pkg.desktopName).toBe("lightsound.desktop");
+    expect(read("../electron-builder.yml")).toContain("syncDesktopName: true");
+  });
+});
