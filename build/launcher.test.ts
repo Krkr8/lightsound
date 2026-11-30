@@ -56,3 +56,13 @@ describe("packaging config", () => {
     expect(read("../electron-builder.yml")).toContain("syncDesktopName: true");
   });
 });
+
+describe("package.json guard", () => {
+  const pkg = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8"));
+  it("keeps the scripts the build and CI rely on", () => {
+    for (const k of ["test", "check", "build", "dist", "postinstall"]) expect(pkg.scripts?.[k], k).toBeTruthy();
+  });
+  it("pins the castLabs electron build", () => {
+    expect(pkg.devDependencies?.electron).toBe("github:castlabs/electron-releases#v45.2.1+wvcus");
+  });
+});
