@@ -10,7 +10,7 @@ export interface MigrateIo {
 
 /** The part of the token store migration needs. */
 export interface TokenSink {
-  save(kind: "webapi" | "metadata", t: Token): void;
+  save(kind: "webapi" | "metadata", t: Token): void | Promise<void>;
 }
 
 function parseLegacy(secret: string | null): Token | null {
@@ -47,11 +47,20 @@ export async function migrateFromLegacy(
     const secret = await io.secretTool(["lookup", "service", "lightsound", "username", "webapi"]);
     const token = parseLegacy(secret);
     if (!token) return "none";
-    tokens.save("webapi", token);
-    await io.rmrf(join(cacheDir, "engine-profile"));
-    settings.update({ migrated_from_legacy: true });
-    return "migrated";
+    await tokens.save("webapi", token);
   } catch {
     return "failed";
   }
+  // The token is safe from here on; the rest is best effort and a re-run is harmless.
+  try {
+    await io.rmrf(join(cacheDir, "engine-profile"));
+  } catch (e) {
+    console.warn("could not remove the old engine profile:", (e as Error).message);
+  }
+  try {
+    settings.update({ migrated_from_legacy: true });
+  } catch (e) {
+    console.warn("could not record the migration:", (e as Error).message);
+  }
+  return "migrated";
 }

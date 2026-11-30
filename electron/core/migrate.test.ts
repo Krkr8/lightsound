@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateFromLegacy } from "./migrate";
 import { SettingsStore } from "./settings";
 import type { Token } from "./types";
@@ -61,6 +61,36 @@ describe("migrateFromLegacy", () => {
     const settings = new SettingsStore(base);
     expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache")).toBe("failed");
     expect(f.saved).toEqual([]);
+    expect(settings.get().migrated_from_legacy).toBe(false);
+  });
+
+  it("a failing rmrf is not fatal", async () => {
+    const f = fakes(legacy);
+    f.io.rmrf = async () => {
+      throw new Error("busy");
+    };
+    const settings = new SettingsStore(base);
+    expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache")).toBe("migrated");
+    expect(f.saved.length).toBe(1);
+    expect(settings.get().migrated_from_legacy).toBe(true);
+  });
+
+  it("a failing flag write still reports migrated", async () => {
+    const f = fakes(legacy);
+    const settings = new SettingsStore(base);
+    vi.spyOn(settings, "update").mockImplementation(() => {
+      throw new Error("read-only");
+    });
+    expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache")).toBe("migrated");
+    expect(f.saved.length).toBe(1);
+  });
+
+  it("a rejecting async token save gives failed and no flag", async () => {
+    const f = fakes(legacy);
+    const tokens = { save: async () => Promise.reject(new Error("keyring locked")) };
+    const settings = new SettingsStore(base);
+    expect(await migrateFromLegacy(f.io, tokens, settings, "/cache")).toBe("failed");
+    expect(f.removed).toEqual([]);
     expect(settings.get().migrated_from_legacy).toBe(false);
   });
 });
