@@ -162,6 +162,29 @@ Electron main process (Node, TypeScript)              Renderer (one sandboxed pa
   and rpm). The update button and Settings → About row from 0.x stay; their backend
   becomes `autoUpdater`.
 
+## Look (the user's choice)
+
+The layout of the sections stays as in 0.x (Spotify's arrangement of library, main view, right
+panel and player bar). The look changes to match a reference design the user supplied:
+
+- **Backgrounds:** pure black page (`#000000`); panels in near-black `#080808` with large rounded
+  corners (about 16 px) and generous padding; no borders.
+- **Type:** Poppins, bundled locally like Figtree was. Bold white headings; secondary text
+  `#9B9B9B`, tertiary `#5D5D5D`.
+- **Search field:** light (`#F1F1F1`) with dark text and a grey placeholder. It's the one light
+  element on the page.
+- **Controls:** the white round play button with a black icon; secondary icons white. A thin
+  navy (`#0C1B6A`) progress line runs along the top edge of the player bar; the volume slider has
+  a grey (`#414141`) track and a white knob.
+- **Colour accents:**
+  - Liked is a red heart (`#F21C2C`).
+  - Genre and browse tiles use saturated blocks with white bold labels: magenta `#C30DD2`, red
+    `#C71B1B`, purple `#7D25ED`, green `#207C29`, navy `#121F4A`, teal `#35827D`.
+  - The brand accent becomes a brighter navy, so focus rings and selected states stay visible on
+    black. The violet `#7C5CFF` is retired from the interface; the icon keeps it.
+- **How it's built:** the change is done through the design tokens (`tokens.css`) and a few
+  component styles, so the layout code stays as it is.
+
 ## Packaging
 
 - `electron-builder` builds deb and rpm for x86_64 (no AppImage, see *Non-goals*).
