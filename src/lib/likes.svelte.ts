@@ -1,0 +1,63 @@
+import { SvelteMap } from "svelte/reactivity";
+import { api } from "./ipc";
+
+/**
+ * Which URIs (songs, albums, artists, playlists) are in the user's library.
+ * Components call `ensure` for what they show; checks from the same tick go out as one request
+ * (the backend splits it into chunks of 40).
+ */
+export class LikesStore {
+  #saved = new SvelteMap<string, boolean>();
+  #queued = new Set<string>();
+  #inFlight = new Set<string>();
+  #scheduled = false;
+
+  known(uri: string): boolean {
+    return this.#saved.has(uri);
+  }
+  has(uri: string): boolean {
+    return this.#saved.get(uri) === true;
+  }
+
+  mark(uris: string[], saved: boolean): void {
+    for (const u of uris) this.#saved.set(u, saved);
+  }
+
+  ensure(uris: string[]): void {
+    for (const u of uris) {
+      if (!u || this.#saved.has(u) || this.#inFlight.has(u)) continue;
+      this.#queued.add(u);
+    }
+    if (this.#queued.size === 0 || this.#scheduled) return;
+    this.#scheduled = true;
+    setTimeout(() => this.#flush(), 0);
+  }
+
+  #flush(): void {
+    this.#scheduled = false;
+    const uris = [...this.#queued];
+    this.#queued.clear();
+    if (uris.length === 0) return;
+    uris.forEach((u) => this.#inFlight.add(u));
+    api
+      .libraryContains(uris)
+      .then((flags) => uris.forEach((u, i) => { if (!this.#saved.has(u)) this.#saved.set(u, flags[i] === true); }))
+      .catch(() => {})
+      .finally(() => uris.forEach((u) => this.#inFlight.delete(u)));
+  }
+
+  /** Saves or removes `uri`, updating the UI first and undoing that if the request fails. */
+  async toggle(uri: string): Promise<boolean> {
+    const next = !this.has(uri);
+    this.#saved.set(uri, next);
+    try {
+      await (next ? api.saveToLibrary([uri]) : api.removeFromLibrary([uri]));
+      return next;
+    } catch (e) {
+      this.#saved.set(uri, !next);
+      throw e;
+    }
+  }
+}
+
+export const likes = new LikesStore();

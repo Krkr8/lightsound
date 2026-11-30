@@ -1,0 +1,313 @@
+// Dev-only UI preview: `npm run dev`, then open http://127.0.0.1:1420/preview.html
+// Fakes the Rust backend with made-up data so the UI can be worked on without a Spotify account.
+// Query flags: ?onboarding (first-run screens), ?offline (librespot-backed calls fail as when playback
+// isn't connected), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency),
+// ?engine=starting|error|nobrowser (player engine not ready), ?reconnect (library token predates the player),
+// ?noUpdate (already on the latest version), ?updateFails (the install step fails).
+import { installMockTransport } from "../lib/transport";
+import type {
+  Album, EngineStatus, Settings, AlbumSummary, Artist, Device, Paging, PlayerState, PlayHistory, PlaylistSummary, SavedAlbum, SavedTrack, SearchType, Track,
+} from "../lib/ipc";
+
+const params = new URLSearchParams(location.search);
+const onboarding = params.has("onboarding");
+const offline = params.has("offline");
+const emptyAccount = params.has("empty");
+const latency = params.has("slow") ? 1500 : 120;
+let needsReconnect = params.has("reconnect");
+let loggedOut = false;
+const engineStatus: EngineStatus = ({
+  starting: { state: "starting" },
+  error: { state: "error", message: "The player stopped. Restarting…" },
+  nobrowser: {
+    state: "no_browser",
+    message: "Playback needs Brave or Google Chrome with Widevine. Install one, open any video site once so it downloads Widevine (in Brave: Settings → Extensions → Widevine), then restart the app.",
+  },
+} as Record<string, EngineStatus>)[params.get("engine") ?? ""] ?? { state: "ready" };
+let settings: Settings = {
+  client_id: "0123456789abcdef0123456789abcdef", bitrate: 320, normalisation: true, cache_size_mb: 1024,
+  close_to_tray: true, volume: 40000, engine: "browser", device_name: null,
+};
+
+const art = (hue: number) =>
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,60%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},60%,25%)"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/></svg>`,
+  );
+/** Artist "photo": soft radial gradient with a head-and-shoulders silhouette. */
+const portrait = (hue: number) =>
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><defs><radialGradient id="g" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="hsl(${hue},55%,62%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360},45%,18%)"/></radialGradient></defs><rect width="640" height="640" fill="url(#g)"/><circle cx="320" cy="270" r="110" fill="hsla(${hue},30%,12%,0.55)"/><ellipse cx="320" cy="620" rx="230" ry="190" fill="hsla(${hue},30%,12%,0.55)"/></svg>`,
+  );
+const cover = (hue: number) => [{ url: art(hue), width: 300, height: 300 }];
+
+// ---- Catalog ----
+const artistDefs: [string, number, string[]][] = [
+  ["Marlow Fen", 200, ["dream pop", "shoegaze"]],
+  ["Ivo Lark", 20, ["indie folk"]],
+  ["The Quiet Harbours", 170, ["post-rock"]],
+  ["Sela Morrow", 320, ["art pop"]],
+  ["Juno Vale", 270, ["synthwave"]],
+  ["Brass Lantern Club", 40, ["nu jazz"]],
+  ["Okra Moon", 100, ["neo soul"]],
+  ["Tessaly", 0, ["electronic"]],
+];
+const artists: Artist[] = artistDefs.map(([name, hue, genres], i) => ({
+  id: `ar${i}`, name, uri: `spotify:artist:ar${i}`, genres,
+  images: [{ url: portrait(hue), width: 640, height: 640 }, { url: portrait(hue), width: 160, height: 160 }],
+}));
+
+const songWords = [
+  "Harbor Lights at 4am", "Salt on the Antenna", "Slow Weather", "Paper Boats", "Undertow Choir", "Gull Static",
+  "Coastline Hymn", "Night Ferry", "Low Tide", "Lantern Season", "Drift", "Grey Pier", "Orchard Radio", "Cold Brass",
+  "Velvet Engine", "Moth Parade", "Second Sun", "Kite String", "Glass Garden", "Neon Rain", "Hollow Bells", "Copper Sky",
+  "Tin Roof Waltz", "Afterglow Street", "Polaroid Summer", "Northbound", "Static Heart", "Juniper", "Fever Window",
+  "Silver Thread", "Parking Lot Prayer", "Long Way Down", "Small Hours", "Cassette Ghosts", "Blue Hour", "Wildfire Slow",
+  "Riverbed", "Arcade Light", "Midnight Laundromat", "Soft Machine", "Overpass", "Honey and Rust", "Fog Lamp", "Ferris",
+  "Satellite Sigh", "Pale Fire", "Seaglass", "Winter Bus", "Tangerine Dusk", "Low Orbit",
+];
+const albumDefs: [string, number, "album" | "single" | "compilation", string, number, number][] = [
+  // name, artist index, type, release date, tracks, hue
+  ["Low Tide Radio", 0, "album", "2026-03-13", 10, 200],
+  ["Gull Static", 0, "single", "2025-11-07", 5, 230],
+  ["Paper Boats", 0, "single", "2026-09-19", 1, 185],
+  ["Kite String Almanac", 1, "album", "2024-05-02", 9, 25],
+  ["Orchard Radio", 1, "single", "2026-07-11", 2, 60],
+  ["Undertow", 2, "album", "2023-10-20", 7, 165],
+  ["Glass Garden", 3, "album", "2026-01-30", 11, 320],
+  ["Neon Rain", 4, "album", "2025-04-18", 8, 280],
+  ["Second Sun", 4, "single", "2026-10-03", 4, 300],
+  ["Cold Brass", 5, "album", "2022-02-25", 8, 40],
+  ["Honey and Rust", 6, "album", "2026-06-06", 9, 90],
+  ["Satellite Sigh", 7, "album", "2025-08-15", 10, 5],
+  ["Late Night Selections, Vol. 2", 5, "compilation", "2024-12-01", 12, 140],
+];
+let songIndex = 0;
+const albums: Album[] = albumDefs.map(([name, ai, type, date, count, hue], i) => {
+  const id = `al${i}`;
+  const ref = { id, name, uri: `spotify:album:${id}`, images: cover(hue) };
+  const a = artists[ai];
+  const items: Track[] = Array.from({ length: count }, () => {
+    const k = songIndex++;
+    const feat = k % 7 === 3 ? [artists[(ai + 3) % artists.length]] : [];
+    return {
+      id: `t${k}`, name: count === 1 ? name : songWords[k % songWords.length], uri: `spotify:track:t${k}`,
+      duration_ms: 142_000 + ((k * 37_000) % 160_000), explicit: k % 9 === 2,
+      artists: [a, ...feat].map((x) => ({ id: x.id, name: x.name, uri: x.uri })),
+      album: ref, is_playable: true, is_local: false,
+    };
+  });
+  return {
+    ...ref, artists: [{ id: a.id, name: a.name, uri: a.uri }], release_date: date, album_type: type, total_tracks: count,
+    tracks: { items, total: count, offset: 0, limit: 50, next: null },
+    copyrights: [{ text: `${date.slice(0, 4)} Tidewater Records`, type: "C" }, { text: `${date.slice(0, 4)} ${a.name} under licence to Tidewater Records`, type: "P" }],
+  };
+});
+const summary = ({ tracks: _t, copyrights: _c, ...rest }: Album): AlbumSummary => rest;
+const allTracks = albums.flatMap((a) => a.tracks!.items);
+const trackByUri = new Map(allTracks.map((t) => [t.uri, t]));
+
+const playlistNames = ["Night drive", "Focus, no vocals", "Sunday kitchen", "Gym", "Rainy windows", "Old favourites", "Road trip 2026", "Chill evening"];
+const playlists: PlaylistSummary[] = emptyAccount ? [] : playlistNames.map((name, i) => ({
+  id: `pl${i}`, name, uri: `spotify:playlist:pl${i}`, description: i === 0 ? "Late roads and slow synths" : "",
+  images: cover(i * 45),
+  // pl5 is followed, not owned: the Web API gives no `items` for it and the backend falls back to librespot.
+  owner: i === 5 ? { id: "nora", display_name: "Nora Quill", uri: "spotify:user:nora" } : { id: "me", display_name: "Alex Rivera", uri: "spotify:user:me" },
+  items: i === 5 ? null : { total: 14 + i * 3 },
+}));
+const playlistTracks = (i: number) => Array.from({ length: 14 + i * 3 }, (_, n) => allTracks[(i * 11 + n * 3) % allTracks.length]);
+
+const day = 86_400_000;
+const likedPool = allTracks.filter((_, i) => i % 3 !== 1);
+const liked: SavedTrack[] = emptyAccount ? [] : [...likedPool, ...likedPool.slice(0, 45)].map((track, i) => ({
+  added_at: new Date(Date.now() - i * day * 0.6 - 3_600_000).toISOString(), track,
+}));
+// Liked list repeats songs past the catalog size; give the repeats their own URIs so the list is realistic.
+liked.forEach((s, i) => { if (i >= likedPool.length) s.track = { ...s.track, id: `${s.track.id}x`, uri: `${s.track.uri}x` }; });
+const savedAlbums: SavedAlbum[] = emptyAccount ? [] : [0, 6, 3, 10, 7].map((i, n) => ({ added_at: new Date(Date.now() - n * 9 * day).toISOString(), album: summary(albums[i]) }));
+const followed = emptyAccount ? [] : [artists[0], artists[3], artists[1], artists[6]];
+const saved = new Set<string>([...liked.map((s) => s.track.uri), ...savedAlbums.map((s) => s.album.uri), ...followed.map((a) => a.uri)]);
+
+let devices: Device[] = [
+  { id: "dev-self", name: "LightSound", type: "Computer", is_active: true, volume_percent: 61 },
+  { id: "dev-kitchen", name: "Kitchen speaker", type: "Speaker", is_active: false, volume_percent: 40 },
+  { id: "dev-phone", name: "Pixel 9", type: "Smartphone", is_active: false, volume_percent: 80 },
+];
+
+// ---- Player ----
+let context: Track[] = albums[0].tracks!.items;
+const userQueue: Track[] = [];
+const toState = (t: Track): Partial<PlayerState> => ({
+  trackUri: t.uri, title: t.name, artists: t.artists.map((a) => ({ name: a.name, uri: a.uri ?? "" })),
+  album: t.album?.name ?? null, albumUri: t.album?.uri ?? null, coverUrl: t.album?.images[0]?.url ?? null,
+  durationMs: t.duration_ms, positionMs: 0,
+});
+let state: PlayerState = {
+  ...(toState(context[0]) as PlayerState),
+  playing: true, positionMs: 74_000, volume: 40000, shuffle: true, repeat: "context", updatedAtMs: Date.now(),
+  device: new URLSearchParams(location.search).has("remote") ? "Pixel 7" : null,
+};
+function update(patch: Partial<PlayerState>) {
+  state = { ...state, ...patch, updatedAtMs: Date.now() };
+  emit("player-state", state);
+}
+function playList(list: Track[], startUri?: string | null) {
+  context = list;
+  update({ ...toState(list.find((t) => t.uri === startUri) ?? list[0]), playing: true });
+}
+function step(dir: 1 | -1) {
+  if (dir === 1 && userQueue.length) return update({ ...toState(userQueue.shift()!), playing: true });
+  const i = context.findIndex((t) => t.uri === state.trackUri);
+  update({ ...toState(context[(i + dir + context.length) % context.length]), playing: true });
+}
+function upNext(): Track[] {
+  const i = context.findIndex((t) => t.uri === state.trackUri);
+  return [...userQueue, ...context.slice(i + 1), ...context.slice(0, Math.max(0, i))].slice(0, 20);
+}
+
+// ---- Helpers ----
+const page = <T>(all: T[], offset: number, limit: number): Paging<T> => ({
+  items: all.slice(offset, offset + limit), total: all.length, offset, limit,
+  next: offset + limit < all.length ? `mock://next?offset=${offset + limit}` : null,
+});
+const has = (s: string, q: string) => s.toLowerCase().includes(q.toLowerCase());
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type Args = Record<string, unknown>;
+
+async function handle(cmd: string, args: Args): Promise<unknown> {
+  // Jitter makes out-of-order responses (search typed fast) happen in the preview too.
+  if (!cmd.startsWith("plugin:")) await sleep(latency * (0.5 + Math.random()));
+  const id = args.id as string;
+  const offset = (args.offset as number) ?? 0;
+  switch (cmd) {
+    case "auth_status": {
+      const done = !onboarding && !loggedOut;
+      return { hasClientId: done, streaming: done, streamingSaved: done, needsReconnect: done && needsReconnect, library: done };
+    }
+    case "connect_library": await sleep(2000); needsReconnect = false; return null;
+    case "engine_status": return engineStatus;
+    case "get_settings": return settings;
+    case "lyrics": {
+      // Made-up demo lines; every third song has none, every fifth only unsynced text.
+      const n = allTracks.findIndex((t) => t.uri === args.uri);
+      if (n % 3 === 2) return null;
+      const words = ["Morning light on the window", "Coffee going cold again", "Every street I walk is humming", "Something I can't name", "", "Turn it up and let it carry", "All the way across town", "Hold the note a little longer", "Before it all comes down"];
+      const lines = Array.from({ length: 36 }, (_, i) => words[i % words.length]);
+      if (n % 5 === 4) return { synced: null, plain: lines.join("\n"), instrumental: false };
+      const stamp = (ms: number) => `[${String(Math.floor(ms / 60000)).padStart(2, "0")}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}]`;
+      return { synced: lines.map((l, i) => stamp(4000 + i * 3500) + l).join("\n"), plain: lines.join("\n"), instrumental: false };
+    }
+    case "update_settings":
+      settings = {
+        ...settings,
+        engine: (args.engine as Settings["engine"] | null) ?? settings.engine,
+        close_to_tray: (args.closeToTray as boolean | null) ?? settings.close_to_tray,
+      };
+      return settings;
+    case "rename_device": {
+      const name = String(args.name ?? "").trim();
+      if (name.length > 64) throw "Keep the device name to 64 characters or fewer.";
+      settings = { ...settings, device_name: name || null };
+      devices = devices.map((d) => (d.id === "dev-self" ? { ...d, name: name || "LightSound" } : d));
+      return settings;
+    }
+    case "log_out": loggedOut = true; return null;
+    case "me": return { id: "me", display_name: "Alex Rivera", images: [] };
+    case "my_playlists": return page(playlists, offset, 50);
+    case "playlist": {
+      const i = playlists.findIndex((p) => p.id === id);
+      const p = playlists[Math.max(0, i)];
+      return { ...p, items: p.items ? { ...page(playlistTracks(i), 0, 100) } : null };
+    }
+    case "playlist_tracks": {
+      const i = Math.max(0, playlists.findIndex((p) => p.id === id));
+      if (i === 5 && offline) throw "Playback is not connected yet.";
+      return page(playlistTracks(i), offset, 100);
+    }
+    case "search": {
+      const q = String(args.q).trim();
+      const types = args.types as SearchType[];
+      if (!q) return { tracks: null, artists: null, albums: null, playlists: null };
+      return {
+        tracks: types.includes("track") ? page(allTracks.filter((t) => has(t.name, q) || t.artists.some((a) => has(a.name, q)) || has(t.album?.name ?? "", q)), offset, 10) : null,
+        artists: types.includes("artist") ? page(artists.filter((a) => has(a.name, q) || a.genres.some((g) => has(g, q))), offset, 10) : null,
+        albums: types.includes("album") ? page(albums.filter((a) => has(a.name, q) || a.artists.some((x) => has(x.name, q))).map(summary), offset, 10) : null,
+        playlists: types.includes("playlist") ? page(playlists.filter((p) => has(p.name, q) || has(p.description ?? "", q)), offset, 10) : null,
+      };
+    }
+    case "saved_tracks": return page(liked.filter((s) => saved.has(s.track.uri)), offset, 50);
+    case "saved_albums": return page(savedAlbums.filter((s) => saved.has(s.album.uri)), offset, 50);
+    case "followed_artists": return { items: followed, total: followed.length, next_after: null };
+    case "album": return albums.find((a) => a.id === id) ?? albums[0];
+    case "album_tracks": return page((albums.find((a) => a.id === id) ?? albums[0]).tracks!.items, offset, 50);
+    case "artist": return artists.find((a) => a.id === id) ?? artists[0];
+    case "artist_albums": {
+      const groups = String(args.groups).split(",");
+      return page(albums.filter((a) => a.artists[0].id === id && groups.includes(a.album_type ?? "")).map(summary), offset, 20);
+    }
+    case "artist_top_tracks": {
+      if (offline) throw "Playback is not connected yet.";
+      return allTracks.filter((t) => t.artists[0].id === id).sort((a, b) => (a.id! > b.id! ? -1 : 1)).slice(0, 10);
+    }
+    case "recently_played": return emptyAccount ? [] : [0, 6, 6, 10, 3, 0, 7, 11, 5, 9, 1].map((ai, n): PlayHistory => ({
+      track: albums[ai].tracks!.items[n % albums[ai].tracks!.items.length], played_at: new Date(Date.now() - n * 3_600_000).toISOString(),
+    }));
+    case "top_artists": return emptyAccount ? [] : [0, 3, 6, 1, 4, 7, 5].map((i) => artists[i]);
+    case "top_tracks": return emptyAccount ? [] : [0, 13, 40, 22, 5, 61, 30, 70, 2, 51].map((i) => allTracks[i]);
+    case "queue": return { currently_playing: trackByUri.get(state.trackUri ?? "") ?? null, queue: upNext() };
+    case "add_to_queue": { const t = trackByUri.get(args.uri as string); if (t) userQueue.push(t); return null; }
+    case "devices": return devices;
+    case "transfer_playback": devices = devices.map((d) => ({ ...d, is_active: d.id === args.deviceId })); return null;
+    case "library_contains": return (args.uris as string[]).map((u) => saved.has(u));
+    case "create_playlist": {
+      const pl: PlaylistSummary = { id: `new${playlists.length}`, name: args.name as string, uri: `spotify:playlist:new${playlists.length}`,
+        description: "", images: [], owner: { id: "me", display_name: "Alex Rivera", uri: "spotify:user:me" }, items: { total: 0 } };
+      playlists.unshift(pl);
+      return pl;
+    }
+    case "add_to_playlist": return null;
+    case "save_to_library": (args.uris as string[]).forEach((u) => saved.add(u)); return null;
+    case "remove_from_library": (args.uris as string[]).forEach((u) => saved.delete(u)); return null;
+    case "play_tracks": playList((args.uris as string[]).map((u) => trackByUri.get(u) ?? liked.find((s) => s.track.uri === u)?.track).filter((t): t is Track => !!t), args.startUri as string | null); return null;
+    case "play_context": {
+      const ctx = String(args.contextUri);
+      const list = ctx.startsWith("spotify:album:") ? albums.find((a) => a.uri === ctx)?.tracks!.items
+        : ctx.startsWith("spotify:playlist:") ? playlistTracks(Math.max(0, playlists.findIndex((p) => p.uri === ctx)))
+        : allTracks.filter((t) => t.artists[0].uri === ctx);
+      playList(list?.length ? list : allTracks, args.trackUri as string | null);
+      return null;
+    }
+    case "toggle_play": update({ playing: !state.playing, positionMs: state.positionMs + (state.playing ? Date.now() - state.updatedAtMs : 0) }); return null;
+    case "next": step(1); return null;
+    case "prev": step(-1); return null;
+    case "seek": update({ positionMs: args.positionMs as number }); return null;
+    case "set_volume": update({ volume: args.volume as number }); return null;
+    case "set_shuffle": update({ shuffle: args.on as boolean }); return null;
+    case "set_repeat": update({ repeat: args.mode as PlayerState["repeat"] }); return null;
+    case "player_state": return { ...state, updatedAtMs: Date.now() };
+    case "check_update": return { current: "0.1.0", latest: params.has("noUpdate") ? "0.1.0" : "0.2.0", available: !params.has("noUpdate"), notes: "In-app updates.",
+      pageUrl: "https://github.com/Krkr8/LightSound/releases", kind: "rpm", canInstall: true };
+    case "install_update": {
+      const total = 18_000_000;
+      for (let d = 0; d <= total; d += total / 20) { emit("update-progress", { stage: "downloading", downloaded: d, total }); await sleep(120); }
+      emit("update-progress", { stage: "installing", downloaded: 0, total: 0 });
+      await sleep(1500);
+      if (params.has("updateFails")) throw "The update was cancelled.";
+      emit("update-progress", { stage: "restarting", downloaded: 0, total: 0 });
+      await sleep(800);
+      location.reload();
+      return null;
+    }
+    default: return null;
+  }
+}
+
+const { emit } = installMockTransport((cmd, args) => handle(cmd, args as Args));
+
+await import("../main");
+
+// Hooks for tools/measure (DevTools-driven layout comparison).
+const { router } = await import("../lib/router.svelte");
+const { ui } = await import("../lib/ui.svelte");
+Object.assign(window, { __lsNav: (r: Parameters<typeof router.go>[0]) => router.go(r), __lsUi: ui });
