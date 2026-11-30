@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const launcher = readFileSync(join(__dirname, "lightsound.sh"), "utf8");
+const INSTALLED = "/opt/LightSound/lightsound";
+
+function run(args: string[], env: Record<string, string>): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "ls-launcher-"));
+  const fake = join(dir, "fake-binary");
+  writeFileSync(fake, '#!/bin/sh\necho "CD=${CHROME_DESKTOP-unset}"\nfor a in "$@"; do echo "ARG=$a"; done\n');
+  chmodSync(fake, 0o755);
+  const script = join(dir, "lightsound");
+  writeFileSync(script, launcher.replace(INSTALLED, fake));
+  chmodSync(script, 0o755);
+  const out = execFileSync(script, args, { env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });
+  return out.trim().split("\n");
+}
+
+describe("launcher", () => {
+  it("targets the installed binary and is a plain sh script", () => {
+    expect(launcher.startsWith("#!/bin/sh\n")).toBe(true);
+    expect(launcher).toContain(`exec "${INSTALLED}" "$@"`);
+    expect(launcher).not.toMatch(/--no-sandbox|--no-zygote/);
+  });
+
+  it("unsets CHROME_DESKTOP before exec", () => {
+    expect(run([], { CHROME_DESKTOP: "foo.desktop" })[0]).toBe("CD=unset");
+  });
+
+  it("passes arguments through unchanged", () => {
+    const lines = run(["--flag", "a b", "c"], {});
+    expect(lines.slice(1)).toEqual(["ARG=--flag", "ARG=a b", "ARG=c"]);
+  });
+});

@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["electron/**/*.ts", "build/**/*.mjs", "vite.config.ts"]
+  "include": ["electron/**/*.ts", "build/**/*.mjs", "build/**/*.ts", "vite.config.ts"]
 }

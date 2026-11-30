@@ -5,6 +5,8 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "description": "A lightweight Spotify Premium client",
+  "homepage": "https://github.com/Krkr8/lightsound",
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "vite",
