@@ -164,10 +164,11 @@ export class Auth {
     this.revoked.push(cb);
   }
 
-  accessToken(kind: TokenKind): Promise<string> {
+  /** `force` refreshes even when the stored token looks valid (after a 401). */
+  accessToken(kind: TokenKind, force = false): Promise<string> {
     const t = this.store.load(kind);
     if (!t) return Promise.reject(new NotSignedInError());
-    if (!needsRefresh(t, this.now())) return Promise.resolve(t.access);
+    if (!force && !needsRefresh(t, this.now())) return Promise.resolve(t.access);
     let p = this.inflight.get(kind);
     if (!p) {
       p = this.refresh(kind, t).finally(() => this.inflight.delete(kind));

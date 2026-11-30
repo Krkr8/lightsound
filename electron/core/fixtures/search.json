@@ -1,0 +1,2 @@
+{"tracks":{"items":[{"type":"track","id":"t1","name":"Harbor Lights","uri":"spotify:track:t1","duration_ms":1,"artists":[]}],"total":1,"offset":0,"limit":10,"next":null},
+ "playlists":{"items":[null,{"id":"pl1","name":"Night drive","uri":"spotify:playlist:pl1","images":[],"owner":{"id":"u"}},null],"total":3,"offset":0,"limit":10,"next":null}}

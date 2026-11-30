@@ -1,0 +1,4 @@
+{"currently_playing":{"type":"track","id":"t1","name":"Harbor Lights","uri":"spotify:track:t1","duration_ms":252000,"artists":[]},
+ "queue":[{"type":"track","id":"t2","name":"Slow Weather","uri":"spotify:track:t2","duration_ms":1,"artists":[]},
+          {"type":"episode","id":"e1","name":"Ep","uri":"spotify:episode:e1","duration_ms":1},
+          null]}

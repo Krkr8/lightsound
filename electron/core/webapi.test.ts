@@ -1,0 +1,192 @@
+import { describe, expect, it, vi } from "vitest";
+import { Budget } from "./budget";
+import { errors } from "./oauth";
+import * as m from "./models";
+import { ApiError, RateLimited, WebApi, chunksOf40, encodeQuery, fillAlbum, playBody, retryAfterSecs, volumePercent, withDevice } from "./webapi";
+
+type Call = { url: string; method: string; headers: Record<string, string>; body: string | undefined };
+const ok = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
+
+function setup(responses: Array<() => Response>, auth?: { accessToken: (k: string, force?: boolean) => Promise<string> }) {
+  const calls: Call[] = [];
+  let i = 0;
+  const f = (async (url: string, init: RequestInit) => {
+    calls.push({ url, method: init.method!, headers: init.headers as Record<string, string>, body: init.body as string | undefined });
+    return responses[i++]!();
+  }) as unknown as typeof fetch;
+  const sleeps: number[] = [];
+  const emit = vi.fn();
+  let clock = 1_000_000;
+  const budget = new Budget(emit, () => clock);
+  const a = auth ?? { accessToken: async () => "tok" };
+  const api = new WebApi(a, { base: "http://x", fetch: f, budget, sleep: async (ms) => void sleeps.push(ms), now: () => clock });
+  return { api, calls, sleeps, emit, budget, tick: (ms: number) => (clock += ms) };
+}
+const tooMany = (retry: string) => () => new Response(null, { status: 429, headers: { "Retry-After": retry } });
+
+describe("helpers", () => {
+  it("parses Retry-After", () => {
+    expect(retryAfterSecs(null)).toBe(5);
+    expect(retryAfterSecs("3")).toBe(3);
+    expect(retryAfterSecs("120")).toBe(30);
+    expect(retryAfterSecs("x")).toBe(5);
+  });
+  it("fillAlbum sets a missing album only", () => {
+    const parent: m.AlbumRef = { id: "al", name: "Parent", uri: null, images: [] };
+    const a = m.track({ name: "a" });
+    const b = m.track({ name: "b", album: { name: "Own" } });
+    fillAlbum([a, b], parent);
+    expect(a.album!.name).toBe("Parent");
+    expect(b.album!.name).toBe("Own");
+  });
+  it("contains chunks keep order", () => {
+    const uris = Array.from({ length: 85 }, (_, i) => `spotify:track:${i}`);
+    const c = chunksOf40(uris);
+    expect(c.map((x) => x.length)).toEqual([40, 40, 5]);
+    expect(c[2][4]).toBe("spotify:track:84");
+  });
+  it("encodes the search query", () => {
+    expect(encodeQuery("a b&c")).toBe("a%20b%26c");
+    expect(encodeQuery("it's (x)")).toBe("it%27s%20%28x%29");
+  });
+  it("play body for a context with a start track", () => {
+    expect(playBody("spotify:album:a", [], "spotify:track:t")).toEqual({ context_uri: "spotify:album:a", offset: { uri: "spotify:track:t" } });
+  });
+  it("play body for a track list", () => {
+    expect(playBody(null, ["spotify:track:1", "spotify:track:2"], null)).toEqual({ uris: ["spotify:track:1", "spotify:track:2"] });
+  });
+  it("converts volume to percent", () => {
+    expect(volumePercent(0)).toBe(0);
+    expect(volumePercent(65535)).toBe(100);
+    expect(volumePercent(32768)).toBe(50);
+  });
+  it("adds device_id to player paths", () => {
+    expect(withDevice("/me/player/pause", null)).toBe("/me/player/pause");
+    expect(withDevice("/me/player/pause", "d 1")).toBe("/me/player/pause?device_id=d%201");
+    expect(withDevice("/me/player/seek?position_ms=5", "d")).toBe("/me/player/seek?position_ms=5&device_id=d");
+  });
+});
+
+describe("requests", () => {
+  it("retries a rate-limited request once", async () => {
+    const { api, sleeps } = setup([tooMany("0"), ok({ id: "me1" })]);
+    expect((await api.me()).id).toBe("me1");
+    expect(sleeps).toEqual([0]);
+  });
+  it("a second rate limit returns an error", async () => {
+    const { api } = setup([tooMany("0"), tooMany("0")]);
+    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", retryAfter: 0, message: "Spotify is rate limiting requests. Try again in 0 s." });
+  });
+  it("refreshes once on 401", async () => {
+    const accessToken = vi.fn(async (_k: string, force?: boolean) => (force ? "new" : "old"));
+    const { api, calls } = setup([() => new Response(null, { status: 401 }), ok({ id: "me" })], { accessToken });
+    await api.me();
+    expect(calls.map((c) => c.headers.Authorization)).toEqual(["Bearer old", "Bearer new"]);
+  });
+  it("a second 401 is Unauthorized", async () => {
+    const { api } = setup([() => new Response(null, { status: 401 }), () => new Response(null, { status: 401 })]);
+    await expect(api.me()).rejects.toMatchObject({ kind: "unauthorized", message: "Not signed in to your Spotify library." });
+  });
+  it("maps other statuses and network failures", async () => {
+    const { api } = setup([() => new Response("nope", { status: 404 })]);
+    await expect(api.me()).rejects.toMatchObject({ kind: "http", status: 404, message: "Spotify returned 404: nope" });
+    const f = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
+    const n = new WebApi({ accessToken: async () => "t" }, { fetch: f });
+    await expect(n.me()).rejects.toMatchObject({ kind: "network", message: "Network error: down" });
+  });
+  it("a failed token refresh is Unauthorized when revoked, network otherwise", async () => {
+    const revoked = setup([], { accessToken: async () => { throw errors.revoked(); } });
+    await expect(revoked.api.me()).rejects.toMatchObject({ kind: "unauthorized" });
+    const down = setup([], { accessToken: async () => { throw errors.http("offline"); } });
+    await expect(down.api.me()).rejects.toBeInstanceOf(ApiError);
+    await expect(down.api.me()).rejects.toMatchObject({ kind: "network" });
+  });
+  it("library_contains concatenates chunks", async () => {
+    const { api, calls } = setup([ok(Array(40).fill(true)), ok([false, false, false, false, true])]);
+    const uris = Array.from({ length: 45 }, (_, i) => `spotify:track:${i}`);
+    const got = await api.libraryContains(uris);
+    expect(got).toHaveLength(45);
+    expect(got.slice(0, 40).every(Boolean)).toBe(true);
+    expect(got.slice(40)).toEqual([false, false, false, false, true]);
+    expect(calls[0].url.startsWith("http://x/me/library/contains?uris=")).toBe(true);
+  });
+  it("saves and removes through /me/library in chunks", async () => {
+    const { api, calls } = setup([ok({}), ok({}), ok({})]);
+    await api.saveToLibrary(Array.from({ length: 45 }, (_, i) => `u${i}`));
+    await api.removeFromLibrary(["u"]);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["PUT http://x/me/library", "PUT http://x/me/library", "DELETE http://x/me/library"]);
+    expect(JSON.parse(calls[0].body!).uris).toHaveLength(40);
+  });
+  it("create playlist posts the name, private", async () => {
+    const body = { id: "pl9", name: "My Playlist #3", uri: "spotify:playlist:pl9", images: [], owner: { id: "me", display_name: "Me", uri: null }, description: null, items: null };
+    const { api, calls } = setup([ok(body, 201)]);
+    const pl = await api.createPlaylist("My Playlist #3");
+    expect(pl.id).toBe("pl9");
+    expect(calls[0].method + " " + calls[0].url).toBe("POST http://x/me/playlists");
+    expect(JSON.parse(calls[0].body!)).toEqual({ name: "My Playlist #3", public: false });
+  });
+  it("add to playlist posts uris, 100 per request", async () => {
+    const { api, calls } = setup([ok({ snapshot_id: "s" }), ok({}), ok({})]);
+    await api.addToPlaylist("pl1", ["spotify:track:a", "spotify:track:b"]);
+    expect(calls[0].method + " " + calls[0].url).toBe("POST http://x/playlists/pl1/items");
+    expect(JSON.parse(calls[0].body!)).toEqual({ uris: ["spotify:track:a", "spotify:track:b"] });
+    await api.addToPlaylist("pl1", Array.from({ length: 150 }, (_, i) => `u${i}`));
+    expect(calls).toHaveLength(3);
+  });
+  it("current playback is null on 204", async () => {
+    const { api } = setup([() => new Response(null, { status: 204 })]);
+    expect(await api.currentPlayback()).toBeNull();
+  });
+  it("player controls hit the right paths", async () => {
+    const { api, calls } = setup(Array(6).fill(ok({})));
+    await api.pauseOn("d1");
+    await api.nextOn(null);
+    await api.seekOn("d1", 5000);
+    await api.volumeOn(null, 40);
+    await api.shuffleOn(null, true);
+    await api.repeatOn("d1", "track");
+    expect(calls.map((c) => `${c.method} ${c.url.slice(8)}`)).toEqual([
+      "PUT /me/player/pause?device_id=d1",
+      "POST /me/player/next",
+      "PUT /me/player/seek?position_ms=5000&device_id=d1",
+      "PUT /me/player/volume?volume_percent=40",
+      "PUT /me/player/shuffle?state=true",
+      "PUT /me/player/repeat?state=track&device_id=d1",
+    ]);
+  });
+  it("album fills in the album on tracks", async () => {
+    const { api } = setup([ok({ id: "al", name: "A", uri: "spotify:album:al", tracks: { items: [{ name: "t" }] } })]);
+    expect((await api.album("al")).tracks!.items[0].album!.name).toBe("A");
+  });
+});
+
+describe("call budget", () => {
+  it("counts automatic and user calls per hour", async () => {
+    const { api, budget, tick } = setup([ok({}), ok({}), ok({})]);
+    await api.me({ automatic: true });
+    await api.me({ automatic: true });
+    tick(1000);
+    await api.me();
+    expect(budget.perHour()).toEqual({ automatic: 2, user: 1 });
+  });
+  it("stops automatic calls until Retry-After", async () => {
+    const { api, calls, emit, budget, tick } = setup([tooMany("600"), ok({ id: "later" })]);
+    await expect(api.me({ automatic: true })).rejects.toBeInstanceOf(RateLimited);
+    expect(emit).toHaveBeenCalledTimes(1);
+    const until = budget.blockedUntil!;
+    expect(emit).toHaveBeenCalledWith("rate-limited", { until });
+    expect(until - 1_000_000).toBe(600_000);
+    await expect(api.me({ automatic: true })).rejects.toBeInstanceOf(RateLimited);
+    expect(calls).toHaveLength(1); // the second automatic call never went out
+    expect(emit).toHaveBeenCalledTimes(1);
+    tick(600_000);
+    expect((await api.me({ automatic: true })).id).toBe("later");
+  });
+  it("user calls still go through while rate-limited, and surface the 429 message", async () => {
+    const { api, calls, sleeps } = setup([tooMany("600"), tooMany("600")]);
+    await expect(api.me({ automatic: true })).rejects.toBeInstanceOf(RateLimited);
+    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", message: "Spotify is rate limiting requests. Try again in 600 s." });
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([]); // no waiting on a long limit
+  });
+});
