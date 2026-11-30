@@ -32,7 +32,7 @@ async function initTokens(): Promise<void> {
       encrypt: (s) => safeStorage.encryptString(s),
       decrypt: (b) => safeStorage.decryptString(b),
     });
-    const r = await migrateFromLegacy(migrateIo, tokens, settings, join(app.getPath("cache"), "lightsound"));
+    const r = await migrateFromLegacy(migrateIo, tokens, settings, join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "lightsound"));
     if (r === "failed") console.warn("could not migrate the 0.x sign-in; showing sign-in instead");
   } catch (err) {
     console.warn("token setup failed:", (err as Error).message);
