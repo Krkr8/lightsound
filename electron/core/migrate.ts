@@ -11,6 +11,22 @@ export interface MigrateIo {
 /** The part of the token store migration needs. */
 export interface TokenSink {
   save(kind: "webapi" | "metadata", t: Token): void | Promise<void>;
+  load?(kind: "webapi" | "metadata"): Token | null;
+}
+
+/** Migration runs only on a first launch: not when already migrated or already signed in. */
+export function shouldMigrate(flagSet: boolean, hasToken: boolean): boolean {
+  return !flagSet && !hasToken;
+}
+
+const SECRET_TOOL_TIMEOUT_MS = 5000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, rej) => {
+    timer = setTimeout(() => rej(new Error("secret-tool timed out")), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 function parseLegacy(secret: string | null): Token | null {
@@ -41,12 +57,24 @@ export async function migrateFromLegacy(
   tokens: TokenSink,
   settings: SettingsStore,
   cacheDir: string,
+  secretTimeoutMs = SECRET_TOOL_TIMEOUT_MS,
 ): Promise<"migrated" | "none" | "failed"> {
-  if (settings.get().migrated_from_legacy) return "none";
+  if (!shouldMigrate(settings.get().migrated_from_legacy, !!tokens.load?.("webapi"))) return "none";
   try {
-    const secret = await io.secretTool(["lookup", "service", "lightsound", "username", "webapi"]);
+    const secret = await withTimeout(
+      io.secretTool(["lookup", "service", "lightsound", "username", "webapi"]),
+      secretTimeoutMs,
+    );
     const token = parseLegacy(secret);
-    if (!token) return "none";
+    if (!token) {
+      // Nothing to migrate: remember that, so secret-tool runs at most once.
+      try {
+        settings.update({ migrated_from_legacy: true });
+      } catch (e) {
+        console.warn("could not record the migration check:", (e as Error).message);
+      }
+      return "none";
+    }
     await tokens.save("webapi", token);
   } catch {
     return "failed";

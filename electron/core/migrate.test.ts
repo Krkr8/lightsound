@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateFromLegacy } from "./migrate";
+import { migrateFromLegacy, shouldMigrate } from "./migrate";
 import { SettingsStore } from "./settings";
 import type { Token } from "./types";
 
@@ -52,8 +52,48 @@ describe("migrateFromLegacy", () => {
       expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache")).toBe("none");
       expect(f.saved).toEqual([]);
       expect(f.removed).toEqual([]);
-      expect(settings.get().migrated_from_legacy).toBe(false);
+      expect(settings.get().migrated_from_legacy).toBe(true);
     }
+  });
+
+  it("none sets the flag", async () => {
+    const f = fakes(null);
+    const settings = new SettingsStore(base);
+    expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache")).toBe("none");
+    expect(settings.get().migrated_from_legacy).toBe(true);
+    await migrateFromLegacy(f.io, f.tokens, settings, "/cache");
+    expect(f.calls.length).toBe(1);
+  });
+
+  it("skips when a token is already stored", async () => {
+    const f = fakes(legacy);
+    const tokens = { ...f.tokens, load: () => ({ access: "x", refresh: "y", expiresAt: 1, scopes: [] }) };
+    const settings = new SettingsStore(base);
+    expect(await migrateFromLegacy(f.io, tokens, settings, "/cache")).toBe("none");
+    expect(f.calls).toEqual([]);
+    expect(f.saved).toEqual([]);
+  });
+
+  it("skips when the flag is set", async () => {
+    const f = fakes(legacy);
+    const settings = new SettingsStore(base);
+    settings.update({ migrated_from_legacy: true });
+    expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache")).toBe("none");
+    expect(f.calls).toEqual([]);
+  });
+
+  it("shouldMigrate is true only for a first launch without a token", () => {
+    expect(shouldMigrate(false, false)).toBe(true);
+    expect(shouldMigrate(true, false)).toBe(false);
+    expect(shouldMigrate(false, true)).toBe(false);
+  });
+
+  it("secret-tool timeout returns failed", async () => {
+    const f = fakes(legacy);
+    f.io.secretTool = () => new Promise(() => {});
+    const settings = new SettingsStore(base);
+    expect(await migrateFromLegacy(f.io, f.tokens, settings, "/cache", 20)).toBe("failed");
+    expect(settings.get().migrated_from_legacy).toBe(false);
   });
 
   it("a failing secret-tool gives failed without partial state", async () => {
