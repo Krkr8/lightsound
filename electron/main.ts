@@ -1,4 +1,6 @@
-import { app, BrowserWindow, components, dialog, ipcMain, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
+import { execFile } from "node:child_process";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatch, toEnvelope } from "./bridge";
@@ -6,10 +8,36 @@ import { allowPermission, startupFailureMessage } from "./security";
 import { registry, type Ctx } from "./commands";
 import { startServer } from "./server";
 import { SettingsStore } from "./core/settings";
+import { TokenStore } from "./core/tokens";
+import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
 const settings = new SettingsStore();
+let tokens: TokenStore | null = null;
+
+const migrateIo: MigrateIo = {
+  secretTool: (args) =>
+    new Promise((resolve) => {
+      execFile("secret-tool", args, { timeout: 10_000 }, (err, stdout) => resolve(err || !stdout ? null : stdout));
+    }),
+  rmrf: (p) => rm(p, { recursive: true, force: true }),
+};
+
+/** Opens the token store and moves a 0.x sign-in over once. Never blocks or fails startup. */
+async function initTokens(): Promise<void> {
+  try {
+    tokens = new TokenStore(app.getPath("userData"), {
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (s) => safeStorage.encryptString(s),
+      decrypt: (b) => safeStorage.decryptString(b),
+    });
+    const r = await migrateFromLegacy(migrateIo, tokens, settings, join(app.getPath("cache"), "lightsound"));
+    if (r === "failed") console.warn("could not migrate the 0.x sign-in; showing sign-in instead");
+  } catch (err) {
+    console.warn("token setup failed:", (err as Error).message);
+  }
+}
 let win: BrowserWindow | null = null;
 let closeServer = null as (() => Promise<void>) | null;
 
@@ -133,6 +161,7 @@ if (!app.requestSingleInstanceLock()) {
       // Offline first run: the interface works without playback, so carry on.
       console.error("Widevine is not ready:", err);
     }
+    await initTokens();
     try {
       await createWindow();
     } catch (err) {
