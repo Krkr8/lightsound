@@ -5,9 +5,11 @@ import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
 import { registry, type Ctx } from "./commands";
 import { startServer } from "./server";
+import { SettingsStore } from "./core/settings";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
+const settings = new SettingsStore();
 let win: BrowserWindow | null = null;
 let closeServer = null as (() => Promise<void>) | null;
 
@@ -23,19 +25,7 @@ function openExternal(url: string): void {
 
 const ctx: Ctx = {
   emit: (event, payload) => win?.webContents.send("ls:event", event, payload),
-  // Stub until the settings store lands (Task 6): 0.x defaults.
-  settings: {
-    get: () => ({
-      client_id: "",
-      bitrate: 320,
-      normalisation: false,
-      cache_size_mb: 1024,
-      close_to_tray: false,
-      volume: 50,
-      engine: "builtin",
-      device_name: "LightSound",
-    }),
-  },
+  settings,
   get window() {
     return win;
   },

@@ -1,9 +1,5 @@
 import type { BrowserWindow } from "electron";
-
-/** Replaced by the real store in Task 6. */
-export interface SettingsStore {
-  get(): Record<string, unknown>;
-}
+import type { SettingsStore } from "./core/settings";
 
 export interface Ctx {
   emit(event: string, payload: unknown): void;
