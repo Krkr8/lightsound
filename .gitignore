@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.superpowers/
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+vite.config.ts.timestamp-*

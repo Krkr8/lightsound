@@ -1,0 +1,39 @@
+{
+  "name": "light-sound",
+  "productName": "LightSound",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "A lightweight Spotify Premium client",
+  "homepage": "https://github.com/Krkr8/lightsound",
+  "main": "dist-electron/main.cjs",
+  "desktopName": "lightsound.desktop",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "check": "svelte-check && tsc -p tsconfig.node.json --noEmit",
+    "build": "vite build && node build/esbuild.mjs",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --linux deb rpm",
+    "postinstall": "node node_modules/electron/install.js"
+  },
+  "dependencies": {
+    "@fontsource/poppins": "^5.2.7",
+    "@lucide/svelte": "^1.74.0",
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.6",
+    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.0",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.7.8",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}

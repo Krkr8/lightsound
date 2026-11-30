@@ -1,0 +1,36 @@
+appId: io.github.krkr8.lightsound
+productName: LightSound
+executableName: lightsound
+electronDist: node_modules/electron/dist
+electronVersion: 45.2.1
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+publish:
+  provider: github
+  owner: Krkr8
+  repo: lightsound
+linux:
+  target: [deb, rpm]
+  icon: build/icons
+  category: Audio
+  syncDesktopName: true
+  packageCategory: sound
+  maintainer: LightSound <noreply@users.noreply.github.com>
+  synopsis: A lightweight Spotify Premium client
+  desktop:
+    entry:
+      Name: LightSound
+deb:
+  afterInstall: build/after-install.sh
+  afterRemove: build/after-remove.sh
+  fpm: ["build/lightsound.sh=/usr/bin/lightsound"]
+  artifactName: light-sound_${version}_amd64.deb
+rpm:
+  afterInstall: build/after-install.sh
+  afterRemove: build/after-remove.sh
+  fpm: ["build/lightsound.sh=/usr/bin/lightsound"]
+  artifactName: light-sound-${version}.x86_64.rpm

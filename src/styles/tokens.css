@@ -1,0 +1,110 @@
+/* Design tokens. Sizes measured from Spotify desktop 1.2.95 at 1536×794 (tools/measure); the look
+   (colours, Poppins, large panel corners) follows the reference design in the spec's "Look". */
+:root {
+  /* Greys and overlays */
+  --bg: #000000;
+  --panel: #080808;
+  --elevated: #1f1f1f;
+  --elevated-press: #191919;
+  --hover: #2a2a2a;
+  --press: #000000;
+  --tinted: rgba(255, 255, 255, 0.1);
+  --tinted-hover: rgba(255, 255, 255, 0.14);
+  --tinted-press: rgba(255, 255, 255, 0.21);
+  --divider: rgba(255, 255, 255, 0.1);
+  --text: #ffffff;
+  --text-2: #9b9b9b;
+  --text-3: #5d5d5d;
+  --danger: #f3727f;
+  --shadow-overlay: 0 4px 12px 0 rgba(0, 0, 0, 0.3);
+  --panel-2: var(--elevated); /* old name */
+
+  /* Reference look: the light search field, player bar line and slider, liked heart, tiles */
+  --search-bg: #f1f1f1;
+  --search-text: #000000;
+  --search-placeholder: #6b6b6b;
+  --progress: #0c1b6a;
+  --slider-track: #414141;
+  --liked: #f21c2c;
+  --tile-1: #c30dd2; /* magenta */
+  --tile-2: #c71b1b; /* red */
+  --tile-3: #7d25ed; /* purple */
+  --tile-4: #207c29; /* green */
+  --tile-5: #121f4a; /* navy */
+  --tile-6: #35827d; /* teal */
+
+  /* Accent (ours): a bright navy, so focus rings and selected states show on black */
+  --accent: #3d5afe;
+  --accent-hover: #5c74ff;
+  --accent-ink: #ffffff;
+
+  /* Spacing scale */
+  --sp-2: 2px;
+  --sp-4: 4px;
+  --sp-6: 6px;
+  --sp-8: 8px;
+  --sp-12: 12px;
+  --sp-16: 16px;
+  --sp-24: 24px;
+  --sp-32: 32px;
+  --sp-48: 48px;
+  --sp-64: 64px;
+  --gap: 8px;
+
+  /* Radii */
+  --radius: 16px;     /* panels */
+  --radius-card: 6px; /* cards, list rows, home shortcut tiles */
+  --radius-sm: 4px;   /* images, track rows */
+  --radius-xs: 2px;
+  --radius-pill: 9999px;
+
+  /* Layout */
+  --topbar-h: 64px;         /* global nav bar */
+  --player-h: 72px;
+  --sidebar-w: 280px;
+  --sidebar-min: 280px;
+  --sidebar-max: 420px;
+  --sidebar-collapsed-w: 72px;
+  --right-w: 420px;
+  --right-min: 280px;
+  --right-max: 420px;
+  --entity-topbar-h: 64px;  /* sticky bar inside the main panel */
+  --content-pad-x: 20px;    /* entity pages */
+  --home-pad-x: 40px;
+  --row-h: 56px;            /* track rows */
+  --row-h-compact: 32px;
+  --list-row-h: 64px;       /* library and queue rows */
+  --card-w-min: 178px;
+  --card-pad: 12px;
+  --shelf-gap: 24px;
+  --control-sm: 32px;
+  --control-md: 48px;
+  --control-lg: 56px;
+
+  /* Type */
+  --font: "Poppins", system-ui, sans-serif;
+  --fs-xs: 12px;   --lh-xs: 16.5px;
+  --fs-sm: 14px;   --lh-sm: 19px;
+  --fs-md: 16px;   --lh-md: 22px;
+  --fs-lg: 20px;   --lh-lg: 27px;
+  --fs-xl: 24px;   --lh-xl: 29px;
+  --fs-2xl: 32px;  --lh-2xl: 39px;
+  --fs-3xl: 48px;  --lh-3xl: 58px;
+  --fs-hero: 96px; --lh-hero: 115px;
+  --fw-regular: 400;
+  --fw-medium: 500;   /* names in lists and rows */
+  --fw-semibold: 600; /* card titles */
+  --fw-bold: 700;
+  --fw-black: 700; /* Poppins is bundled up to 700 */
+
+  /* Motion */
+  --dur-fast: 100ms;
+  --dur-med: 200ms;
+  --dur-slow: 300ms;
+  --ease: cubic-bezier(0.3, 0, 0, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.8, 0, 1, 1);
+  --hover-scale: 1.04;
+
+  color-scheme: dark;
+}
