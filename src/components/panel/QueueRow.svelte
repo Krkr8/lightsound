@@ -31,6 +31,6 @@
   .row:hover .play { display: grid; }
   .text { display: flex; flex-direction: column; min-width: 0; }
   .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); }
-  .current .name { color: var(--accent); }
+  .current .name { color: var(--accent-hover); }
   .artists { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
 </style>

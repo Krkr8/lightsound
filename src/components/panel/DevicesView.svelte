@@ -101,7 +101,7 @@
      text); device rows 59 px with 24 px icons 12 px in; help rows 56 px at the bottom. */
   .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 var(--sp-8) var(--sp-16); }
   .card { padding: var(--sp-8) 0; border-radius: var(--radius); background: var(--elevated); margin-bottom: var(--sp-16); }
-  .current { display: flex; align-items: center; gap: 8px 12px; height: 48px; padding: 8px 20px; border-radius: var(--radius-card); color: var(--accent); font-size: var(--fs-md); }
+  .current { display: flex; align-items: center; gap: 8px 12px; height: 48px; padding: 8px 20px; border-radius: var(--radius-card); color: var(--accent-hover); font-size: var(--fs-md); }
   .current span { display: grid; }
   ul { list-style: none; margin: 0; padding: 0; }
   .dev { width: 100%; display: flex; align-items: center; gap: var(--sp-12); min-height: 59px; padding: 8px 12px; border-radius: var(--radius-card); text-align: left; }

@@ -188,7 +188,7 @@
   }
   .rename input:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
   .rename input:focus { box-shadow: inset 0 0 0 2px var(--text); }
-  .rename input::placeholder { color: var(--text-3); }
+  .rename input::placeholder { color: var(--text-2); }
   .page { height: 100%; overflow-y: auto; padding: 24px 32px 48px; }
   .page > * { max-width: 760px; }
   h1 { margin: 8px 0 24px; font-size: 32px; letter-spacing: -0.02em; }

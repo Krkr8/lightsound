@@ -57,3 +57,22 @@ describe("Poppins", () => {
     for (const w of [400, 500, 600, 700]) expect(main).toContain(`import "@fontsource/poppins/${w}.css";`);
   });
 });
+
+// Contrast on black / #080808: --text-3 (#5d5d5d, ~3:1) and --accent (#3d5afe, ~3.9:1) are for
+// fills, borders and icons only; text uses --text-2 and --accent-hover (#5c74ff, ~5.3:1).
+describe("readable text colours", () => {
+  const src = (rel: string) => read(`../${rel}`);
+
+  it("placeholders never use --text-3", () => {
+    expect(src("pages/SettingsPage.svelte")).not.toMatch(/::placeholder\s*\{[^}]*--text-3/);
+  });
+
+  it.each([
+    ["components/TrackTable.svelte", /\.row\.current \.name \{ color: var\(--accent-hover\); \}/],
+    ["components/panel/QueueRow.svelte", /\.current \.name \{ color: var\(--accent-hover\); \}/],
+    ["components/SortMenu.svelte", /\.on \{ color: var\(--accent-hover\); \}/],
+    ["components/panel/DevicesView.svelte", /\.current \{[^}]*color: var\(--accent-hover\);/],
+  ])("%s colours its selected text with --accent-hover", (file, rule) => {
+    expect(src(file)).toMatch(rule);
+  });
+});

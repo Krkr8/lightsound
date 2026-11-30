@@ -64,7 +64,7 @@
     font-size: var(--fs-sm); line-height: var(--lh-sm); color: rgba(255, 255, 255, 0.9);
   }
   button:hover { background: var(--tinted); }
-  .on { color: var(--accent); }
+  .on { color: var(--accent-hover); }
   .with-icon { display: flex; align-items: center; gap: var(--sp-12); }
   .divider { height: 1px; margin: 4px 0; background: var(--divider); }
 </style>

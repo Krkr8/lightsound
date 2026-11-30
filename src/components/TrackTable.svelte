@@ -199,7 +199,7 @@
   .hover-play { display: none; color: var(--text); }
   .row:not(.head):not(.disabled):hover .n { display: none; }
   .row:not(.head):not(.disabled):hover .hover-play { display: grid; place-items: center; }
-  .row.current .n, .row.current .name { color: var(--accent); }
+  .row.current .n, .row.current .name { color: var(--accent-hover); }
   .cover { position: relative; flex: none; display: block; width: 40px; height: 40px; border-radius: var(--radius-sm); overflow: hidden; }
   .with-play .hover-play { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); }
   .title-cell { display: flex; gap: var(--sp-12); align-items: center; min-width: 0; align-self: stretch; }
