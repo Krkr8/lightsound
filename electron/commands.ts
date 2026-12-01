@@ -189,6 +189,8 @@ export const registry: Record<string, Command> = {
     if (!s || typeof s !== "object" || typeof s.playing !== "boolean" || typeof s.volume !== "number" || typeof s.positionMs !== "number") throw bad("state");
     ctx.runtime.localState = s;
     ctx.setLocalPlaying(s.playing);
+    // This computer started playing while another device owns the bar: check soon who is active.
+    if (ctx.runtime.remoteActive && s.playing) ctx.poke();
     if (!ctx.runtime.remoteActive) {
       ctx.runtime.lastState = s;
       ctx.emit("player-state", s);

@@ -62,8 +62,49 @@ describe("Poller", () => {
     p.start();
     await vi.advanceTimersByTimeAsync(600_000);
     expect(current).not.toHaveBeenCalled();
-    p.setVisible(true);
+    p.setVisible(true); // overdue, so it polls right away
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    p.stop();
+  });
+
+  it("repeated setVisible(true) does not postpone the next poll", async () => {
+    const { p, current } = setup();
+    p.start();
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      p.setVisible(true);
+    }
+    expect(current).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    p.stop();
+  });
+
+  it("next poll is timed from the last poll", async () => {
+    const { p, current } = setup();
+    p.start();
     await vi.advanceTimersByTimeAsync(45_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    p.setVisible(false);
+    p.setVisible(true);
+    p.setLocalPlaying(true); // 60 s interval: due 30 s from now, not 60
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(current).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+
+  it("repeated pokes make one early poll", async () => {
+    const { p, current } = setup();
+    p.start();
+    p.poke(); p.poke(); p.poke();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(current).toHaveBeenCalledTimes(1);
+    p.poke();
+    await vi.advanceTimersByTimeAsync(500);
     expect(current).toHaveBeenCalledTimes(1);
     p.stop();
   });

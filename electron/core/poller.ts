@@ -51,6 +51,9 @@ export class Poller {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private inFlight = false;
+  private lastPollAt = 0;
+  private lastPokeAt = -Infinity;
+  private pokePending = false;
   private readonly now: () => number;
 
   constructor(private readonly d: PollerDeps) {
@@ -59,6 +62,7 @@ export class Poller {
 
   start(): void {
     this.running = true;
+    this.lastPollAt = this.now();
     this.schedule();
   }
   stop(): void {
@@ -70,15 +74,19 @@ export class Poller {
     this.burstUntil = this.now() + BURST_FOR_MS;
     this.schedule();
   }
-  /** One early poll shortly after a command aimed at another device. */
+  /** One early poll shortly after a command aimed at another device; at most one per 5 s. */
   poke(): void {
-    if (!this.running) return;
-    const delay = nextPollDelay(this.state());
-    if (delay === null) return;
+    if (!this.running || this.pokePending) return;
+    const t = this.now();
+    if (t - this.lastPokeAt < BURST_MS) return;
+    if (nextPollDelay(this.state()) === null) return;
+    this.lastPokeAt = t;
+    this.pokePending = true;
     this.clear();
-    this.timer = setTimeout(() => void this.tick(), Math.min(delay, 400));
+    this.timer = setTimeout(() => void this.tick(), 400);
   }
   setVisible(v: boolean): void {
+    if (v === this.visible) return;
     this.visible = v;
     this.schedule();
   }
@@ -103,16 +111,21 @@ export class Poller {
   }
   private schedule(): void {
     if (!this.running) return;
+    if (this.pokePending) return;
     this.clear();
     const delay = nextPollDelay(this.state());
     if (delay === null) return;
-    this.timer = setTimeout(() => void this.tick(), delay);
+    // Timed from the last poll, so state changes never postpone it.
+    const wait = Math.max(0, this.lastPollAt + delay - this.now());
+    this.timer = setTimeout(() => void this.tick(), wait);
   }
 
   private async tick(): Promise<void> {
     this.timer = null;
+    this.pokePending = false;
     if (this.inFlight) return;
     this.inFlight = true;
+    this.lastPollAt = this.now();
     try {
       const cp = await this.d.api.currentPlayback({ automatic: true });
       this.apply(cp);

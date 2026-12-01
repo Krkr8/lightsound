@@ -65,6 +65,17 @@ describe("report_state and the single player-bar writer", () => {
     expect(events).toEqual([["player-state", expect.objectContaining({ title: "T" })]]);
     expect(ctx.runtime.lastState).toMatchObject({ title: "T" });
   });
+  it("local playback while remote active triggers one poke", async () => {
+    const { ctx } = fake({ remote: true });
+    await run(ctx, "report_state", { state: st() });
+    expect(ctx.poke).toHaveBeenCalledTimes(1);
+    const b = fake({ remote: true });
+    await run(b.ctx, "report_state", { state: st({ playing: false }) });
+    const c = fake();
+    await run(c.ctx, "report_state", { state: st() });
+    expect(b.ctx.poke).not.toHaveBeenCalled();
+    expect(c.ctx.poke).not.toHaveBeenCalled();
+  });
   it("rejects a malformed state", async () => {
     const { ctx } = fake();
     await expect(run(ctx, "report_state", { state: { playing: "yes" } })).rejects.toThrow();
