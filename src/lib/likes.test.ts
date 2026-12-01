@@ -20,7 +20,7 @@ describe("LikesStore", () => {
     likes.ensure(["t:2", "t:3"]);
     await flush();
     expect(api.libraryContains).toHaveBeenCalledTimes(1);
-    expect(api.libraryContains).toHaveBeenCalledWith(["t:1", "t:2", "t:3"]);
+    expect(api.libraryContains).toHaveBeenCalledWith(["t:1", "t:2", "t:3"], { automatic: true });
     expect(likes.has("t:1")).toBe(true);
     expect(likes.has("t:2")).toBe(false);
     likes.ensure(["t:1", "t:3"]);

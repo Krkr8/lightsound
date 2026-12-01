@@ -177,12 +177,13 @@ export const api = {
   recentlyPlayed: () => invoke<PlayHistory[]>("recently_played"),
   topArtists: () => invoke<Artist[]>("top_artists"),
   topTracks: () => invoke<Track[]>("top_tracks"),
-  queue: () => invoke<Queue>("queue"),
+  queue: (opts?: { automatic?: boolean }) => invoke<Queue>("queue", { automatic: opts?.automatic ?? false }),
   addToQueue: (uri: string) => invoke<void>("add_to_queue", { uri }),
   devices: () => invoke<Device[]>("devices"),
   transferPlayback: (deviceId: string, play: boolean) => invoke<void>("transfer_playback", { deviceId, play }),
   /** Any mix of track/album/artist/playlist URIs; result is in the same order. */
-  libraryContains: (uris: string[]) => invoke<boolean[]>("library_contains", { uris }),
+  libraryContains: (uris: string[], opts?: { automatic?: boolean }) =>
+    invoke<boolean[]>("library_contains", { uris, automatic: opts?.automatic ?? false }),
   saveToLibrary: (uris: string[]) => invoke<void>("save_to_library", { uris }),
   createPlaylist: (name: string) => invoke<PlaylistSummary>("create_playlist", { name }),
   addToPlaylist: (playlistId: string, uris: string[]) => invoke<void>("add_to_playlist", { playlistId, uris }),

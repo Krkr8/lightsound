@@ -1,19 +1,268 @@
 import type { BrowserWindow } from "electron";
+import type { SignInOptions } from "./core/auth";
+import { cleanDeviceName, type SettingsStore } from "./core/settings";
+import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./core/auth";
+import { playBody, volumePercent, type WebApi } from "./core/webapi";
+import { playlistItemTrack, type PlayerState } from "./core/models";
+import type { TokenKind } from "./core/tokens";
+import type { Token } from "./core/types";
+import type { LyricsClient } from "./core/lyrics";
+import { APP_NAME, chooseTarget, validateClientId } from "./core/target";
 
-/** Replaced by the real store in Task 6. */
-export interface SettingsStore {
-  get(): Record<string, unknown>;
+/** Tracks one browser sign-in at a time so `cancel_login` can stop it. */
+export class LoginGate {
+  private current: AbortController | null = null;
+  begin(): AbortSignal {
+    this.current?.abort();
+    this.current = new AbortController();
+    return this.current.signal;
+  }
+  cancel(): void {
+    this.current?.abort();
+    this.current = null;
+  }
+}
+
+/** Live state the poller (Task 13) and the SDK reports keep up to date. */
+export interface Runtime {
+  /** Device id of this computer's SDK player; null until it reports ready. */
+  engineDeviceId: string | null;
+  /** Another Connect device is the one playing. */
+  remoteActive: boolean;
+  /** Last state shown in the player bar. */
+  lastState: PlayerState | null;
 }
 
 export interface Ctx {
   emit(event: string, payload: unknown): void;
-  settings: SettingsStore;
+  settings: Pick<SettingsStore, "get" | "update">;
   window: BrowserWindow | null;
+  api: WebApi;
+  auth: { accessToken(kind: TokenKind, force?: boolean): Promise<string> };
+  tokens: { load(kind: TokenKind): Token | null; save(kind: TokenKind, t: Token): void; clear(kind?: TokenKind): void };
+  runtime: Runtime;
+  lyrics: Pick<LyricsClient, "get">;
+  /** Wakes the poller early after a command aimed at another device. */
+  poke(): void;
+  /** Browser sign-in; main supplies how to open the browser. */
+  signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel">): Promise<Token>;
+  login: LoginGate;
 }
 
 export type Command = (args: Record<string, unknown>, ctx: Ctx) => Promise<unknown>;
+type Args = Record<string, unknown>;
+
+const STARTING = "The player is still starting. Try again in a moment.";
+const bad = (what: string) => new Error(`Invalid ${what}.`);
+
+function str(a: Args, k: string): string {
+  if (typeof a[k] !== "string") throw bad(k);
+  return a[k] as string;
+}
+function optStr(a: Args, k: string): string | null {
+  const v = a[k];
+  if (v == null) return null;
+  if (typeof v !== "string") throw bad(k);
+  return v;
+}
+function num(a: Args, k: string, dflt?: number): number {
+  const v = a[k];
+  if (v === undefined && dflt !== undefined) return dflt;
+  if (typeof v !== "number" || !Number.isFinite(v)) throw bad(k);
+  return v;
+}
+function strs(a: Args, k: string): string[] {
+  const v = a[k];
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw bad(k);
+  return v as string[];
+}
+/** Background callers (heart checks, queue refresh) mark themselves automatic so the budget counts them. */
+function auto(a: Args): { automatic: boolean } {
+  return { automatic: a.automatic === true };
+}
+function bool(a: Args, k: string): boolean {
+  if (typeof a[k] !== "boolean") throw bad(k);
+  return a[k] as boolean;
+}
+
+/** Where this command goes: the SDK player here (device id) or whichever device is active (null). */
+function target(ctx: Ctx) {
+  const t = chooseTarget(ctx.runtime.remoteActive, ctx.runtime.engineDeviceId);
+  if (t.kind === "not-ready") throw new Error(STARTING);
+  if (t.kind === "active") {
+    ctx.poke();
+    return { local: false as const, device: null };
+  }
+  return { local: true as const, device: t.deviceId };
+}
+
+/** Transport control: this computer's player gets an `engine-command`, anything else the Web API. */
+function control(
+  op: "toggle" | "next" | "prev" | "seek",
+  remote: (ctx: Ctx, a: Args) => Promise<void>,
+  value?: (a: Args) => number,
+): Command {
+  return async (a, ctx) => {
+    const t = target(ctx);
+    if (t.local) ctx.emit("engine-command", value ? { op, value: value(a) } : { op });
+    else await remote(ctx, a);
+  };
+}
+
+async function signInWith(ctx: Ctx, kind: TokenKind, clientId: string, scopes: string[], redirectPath: "/callback" | "/login") {
+  const token = await ctx.signIn({ clientId, scopes, redirectPath, cancel: ctx.login.begin() });
+  ctx.tokens.save(kind, token);
+}
+
+const effectiveName = (custom: string | null) => custom ?? APP_NAME;
 
 /** The only commands the interface may invoke. */
 export const registry: Record<string, Command> = {
-  get_settings: async (_args, ctx) => ctx.settings.get(),
+  get_settings: async (_a, ctx) => ctx.settings.get(),
+  save_client_id: async (a, ctx) => {
+    const r = validateClientId(str(a, "clientId"));
+    if (!r.ok) throw new Error(r.error);
+    ctx.settings.update({ client_id: r.value });
+  },
+  auth_status: async (_a, ctx) => {
+    const web = ctx.tokens.load("webapi");
+    const meta = ctx.tokens.load("metadata") !== null;
+    return {
+      hasClientId: ctx.settings.get().client_id !== null,
+      streaming: meta,
+      streamingSaved: meta,
+      needsReconnect: web !== null && missingSdkScopes(web).length > 0,
+      library: web !== null,
+    };
+  },
+  connect_playback: async (_a, ctx) => {
+    if (ctx.tokens.load("metadata")) return;
+    await signInWith(ctx, "metadata", METADATA_CLIENT_ID, METADATA_SCOPES, "/login");
+    ctx.emit("player-connected", null);
+  },
+  connect_library: async (_a, ctx) => {
+    const clientId = ctx.settings.get().client_id;
+    if (!clientId) throw new Error("Add your Client ID first.");
+    await signInWith(ctx, "webapi", clientId, SCOPES, "/callback");
+  },
+  cancel_login: async (_a, ctx) => ctx.login.cancel(),
+  log_out: async (_a, ctx) => {
+    ctx.tokens.clear();
+    ctx.runtime.engineDeviceId = null;
+    ctx.runtime.remoteActive = false;
+    ctx.runtime.lastState = null;
+    ctx.settings.update({ client_id: null });
+  },
+  update_settings: async (a, ctx) => {
+    // `engine` is accepted and ignored: there is one engine now.
+    if (typeof a.closeToTray === "boolean") ctx.settings.update({ close_to_tray: a.closeToTray });
+    return ctx.settings.get();
+  },
+  rename_device: async (a, ctx) => {
+    const c = cleanDeviceName(str(a, "name"));
+    if (!c.ok) throw new Error(c.error);
+    const s = ctx.settings.update({ device_name: c.value });
+    ctx.emit("device-renamed", { name: effectiveName(s.device_name) });
+    return s;
+  },
+
+  // ---- The SDK player in the renderer ----
+  engine_ready: async (a, ctx) => {
+    const id = str(a, "deviceId");
+    if (!id) throw bad("deviceId");
+    ctx.runtime.engineDeviceId = id;
+    ctx.emit("engine-status", { state: "ready" });
+  },
+  engine_gone: async (_a, ctx) => {
+    ctx.runtime.engineDeviceId = null;
+  },
+  engine_status: async (_a, ctx) => (ctx.runtime.engineDeviceId ? { state: "ready" } : null),
+  access_token: async (_a, ctx) => ctx.auth.accessToken("webapi"),
+
+  // ---- Playback ----
+  player_state: async (_a, ctx): Promise<PlayerState> =>
+    ctx.runtime.lastState ?? {
+      trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
+      positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null,
+    },
+  toggle_play: control("toggle", async (ctx) =>
+    ctx.runtime.lastState?.playing ? ctx.api.pauseOn(null) : ctx.api.playOn(null),
+  ),
+  next: control("next", (ctx) => ctx.api.nextOn(null)),
+  prev: control("prev", (ctx) => ctx.api.previousOn(null)),
+  seek: control("seek", (ctx, a) => ctx.api.seekOn(null, Math.max(0, num(a, "positionMs"))), (a) => Math.max(0, num(a, "positionMs"))),
+  set_volume: async (a, ctx) => {
+    const volume = Math.min(65535, Math.max(0, Math.round(num(a, "volume"))));
+    const t = target(ctx);
+    if (t.local) ctx.emit("engine-command", { op: "volume", value: volume });
+    else await ctx.api.volumeOn(null, volumePercent(volume));
+    if (ctx.runtime.lastState) {
+      ctx.runtime.lastState = { ...ctx.runtime.lastState, volume };
+      ctx.emit("player-state", ctx.runtime.lastState);
+    }
+    ctx.settings.update({ volume });
+  },
+  play_context: async (a, ctx) => {
+    const t = target(ctx);
+    await ctx.api.playOn(t.device, playBody(str(a, "contextUri"), [], optStr(a, "trackUri")));
+  },
+  play_tracks: async (a, ctx) => {
+    const uris = strs(a, "uris");
+    if (uris.length === 0) throw new Error("Nothing to play.");
+    const t = target(ctx);
+    await ctx.api.playOn(t.device, playBody(null, uris, optStr(a, "startUri")));
+  },
+  set_shuffle: async (a, ctx) => ctx.api.shuffleOn(target(ctx).device, bool(a, "on")),
+  set_repeat: async (a, ctx) => {
+    const mode = str(a, "mode");
+    if (mode !== "off" && mode !== "context" && mode !== "track") throw bad("mode");
+    await ctx.api.repeatOn(target(ctx).device, mode);
+  },
+  queue: async (a, ctx) => ctx.api.queue(auto(a)),
+  add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),
+  devices: async (_a, ctx) => ctx.api.devices(),
+  transfer_playback: async (a, ctx) => ctx.api.transferPlayback(str(a, "deviceId"), bool(a, "play")),
+
+  // ---- Library and catalogue ----
+  me: async (_a, ctx) => ctx.api.me(),
+  my_playlists: async (a, ctx) => ctx.api.myPlaylists(num(a, "offset", 0)),
+  playlist: async (a, ctx) => ctx.api.playlist(str(a, "id")),
+  playlist_tracks: async (a, ctx) => {
+    // TODO(Task 11): when the first page is empty or Spotify answers 403/404 (playlists the
+    // user only follows), fall back to the metadata API instead of showing nothing.
+    const page = await ctx.api.playlistItems(str(a, "id"), num(a, "offset", 0));
+    return { ...page, items: page.items.map(playlistItemTrack).filter((t) => t !== null) };
+  },
+  search: async (a, ctx) => ctx.api.search(str(a, "q"), strs(a, "types"), num(a, "offset", 0)),
+  saved_tracks: async (a, ctx) => ctx.api.savedTracks(num(a, "offset", 0)),
+  saved_albums: async (a, ctx) => ctx.api.savedAlbums(num(a, "offset", 0)),
+  followed_artists: async (a, ctx) => ctx.api.followedArtists(optStr(a, "after")),
+  album: async (a, ctx) => ctx.api.album(str(a, "id")),
+  album_tracks: async (a, ctx) => ctx.api.albumTracks(str(a, "id"), num(a, "offset", 0)),
+  artist: async (a, ctx) => ctx.api.artist(str(a, "id")),
+  artist_albums: async (a, ctx) => ctx.api.artistAlbums(str(a, "id"), str(a, "groups"), num(a, "offset", 0)),
+  // TODO(Task 11): top tracks via the metadata API.
+  artist_top_tracks: async () => [],
+  recently_played: async (_a, ctx) => ctx.api.recentlyPlayed(),
+  top_artists: async (_a, ctx) => ctx.api.topArtists(),
+  top_tracks: async (_a, ctx) => ctx.api.topTracks(),
+  library_contains: async (a, ctx) => {
+    const uris = strs(a, "uris");
+    return uris.length === 0 ? [] : ctx.api.libraryContains(uris, auto(a));
+  },
+  save_to_library: async (a, ctx) => ctx.api.saveToLibrary(strs(a, "uris")),
+  remove_from_library: async (a, ctx) => ctx.api.removeFromLibrary(strs(a, "uris")),
+  create_playlist: async (a, ctx) => ctx.api.createPlaylist(str(a, "name")),
+  add_to_playlist: async (a, ctx) => ctx.api.addToPlaylist(str(a, "playlistId"), strs(a, "uris")),
+
+  lyrics: async (a, ctx) => ctx.lyrics.get(str(a, "uri"), str(a, "artist"), str(a, "title"), str(a, "album"), num(a, "durationMs")),
+
+  // ---- Later tasks ----
+  // TODO(Task 15): in-app updates.
+  check_update: async () => {
+    throw new Error("Updates aren't set up yet");
+  },
+  install_update: async () => {
+    throw new Error("Updates aren't set up yet");
+  },
 };

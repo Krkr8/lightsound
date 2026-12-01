@@ -1,13 +1,50 @@
-import { app, BrowserWindow, components, dialog, ipcMain, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
+import { execFile } from "node:child_process";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
-import { registry, type Ctx } from "./commands";
+import { LyricsClient } from "./core/lyrics";
+import { LoginGate, registry, type Ctx, type Runtime } from "./commands";
 import { startServer } from "./server";
+import { SettingsStore } from "./core/settings";
+import { TokenStore } from "./core/tokens";
+import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
+import { Budget } from "./core/budget";
+import { WebApi } from "./core/webapi";
+import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
+const settings = new SettingsStore();
+const noEncryption = { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => "" };
+const electronCipher = {
+  isAvailable: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (s: string) => safeStorage.encryptString(s),
+  decrypt: (b: Buffer) => safeStorage.decryptString(b),
+};
+// Starts memory-only; initTokens swaps in the encrypted store once the app is ready.
+let tokens = new TokenStore(join(homedir(), ".config", "lightsound"), noEncryption);
+
+const migrateIo: MigrateIo = {
+  secretTool: (args) =>
+    new Promise((resolve) => {
+      execFile("secret-tool", args, { timeout: 10_000 }, (err, stdout) => resolve(err || !stdout ? null : stdout));
+    }),
+  rmrf: (p) => rm(p, { recursive: true, force: true }),
+};
+
+/** Opens the token store and moves a 0.x sign-in over once. Never blocks or fails startup. */
+async function initTokens(): Promise<void> {
+  try {
+    tokens = new TokenStore(app.getPath("userData"), electronCipher);
+    const r = await migrateFromLegacy(migrateIo, tokens, settings, join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "lightsound"));
+    if (r === "failed") console.warn("could not migrate the 0.x sign-in; showing sign-in instead");
+  } catch (err) {
+    console.warn("token setup failed:", (err as Error).message);
+  }
+}
 let win: BrowserWindow | null = null;
 let closeServer = null as (() => Promise<void>) | null;
 
@@ -21,24 +58,33 @@ function openExternal(url: string): void {
   }
 }
 
+const emit = (event: string, payload: unknown): void => win?.webContents.send("ls:event", event, payload);
+const auth = new Auth(
+  {
+    load: (k) => tokens.load(k),
+    save: (k, t) => tokens.save(k, t),
+    clear: (k) => tokens.clear(k),
+  } as TokenStore,
+  (kind) => (kind === "metadata" ? METADATA_CLIENT_ID : settings.get().client_id),
+);
+auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
+const api = new WebApi(auth, { budget: new Budget((e, p) => emit(e, p)) });
+const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null };
+
 const ctx: Ctx = {
-  emit: (event, payload) => win?.webContents.send("ls:event", event, payload),
-  // Stub until the settings store lands (Task 6): 0.x defaults.
-  settings: {
-    get: () => ({
-      client_id: "",
-      bitrate: 320,
-      normalisation: false,
-      cache_size_mb: 1024,
-      close_to_tray: false,
-      volume: 50,
-      engine: "builtin",
-      device_name: "LightSound",
-    }),
-  },
+  emit,
+  settings,
   get window() {
     return win;
   },
+  api,
+  auth,
+  tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
+  runtime,
+  lyrics: new LyricsClient({ version: app.getVersion() }),
+  poke: () => {}, // Task 13: wakes the poller
+  signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
+  login: new LoginGate(),
 };
 
 /** Only accept IPC from the main frame of our own window. */
@@ -119,6 +165,7 @@ async function createWindow(): Promise<void> {
   }
 
   await win.loadURL(url);
+  emit("startup-done", null);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -143,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
       // Offline first run: the interface works without playback, so carry on.
       console.error("Widevine is not ready:", err);
     }
+    await initTokens();
     try {
       await createWindow();
     } catch (err) {

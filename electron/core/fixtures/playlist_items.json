@@ -1,0 +1,7 @@
+{"href":"x","limit":100,"offset":0,"total":4,"next":null,"items":[
+ {"added_at":"2026-01-01T00:00:00Z","item":{"type":"track","id":"t1","name":"Harbor Lights","uri":"spotify:track:t1","duration_ms":252000,"explicit":true,"is_local":false,"is_playable":true,
+   "artists":[{"id":"a1","name":"Marlow Fen","uri":"spotify:artist:a1"}],"album":{"id":"al1","name":"Low Tide Radio","uri":"spotify:album:al1","images":[]}}},
+ {"added_at":"2026-01-02T00:00:00Z","item":null},
+ {"added_at":"2026-01-03T00:00:00Z","item":{"type":"episode","id":"e1","name":"Some episode","uri":"spotify:episode:e1","duration_ms":1000}},
+ {"added_at":"2026-01-04T00:00:00Z","item":{"type":"track","id":null,"name":"home demo","uri":"spotify:local:::home+demo:120","duration_ms":120000,"explicit":false,"is_local":true,
+   "artists":[{"id":null,"name":"Me","uri":null}],"album":{"id":null,"name":"","uri":null,"images":[]}}}]}
