@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { dispatch } from "./bridge";
 import { registry, type Ctx } from "./commands";
+import { Budget } from "./core/budget";
+import { WebApi } from "./core/webapi";
 import { DEFAULT_SETTINGS, type Settings } from "./core/settings";
 import type { Token } from "./core/types";
 
@@ -118,6 +120,29 @@ describe("Web API only commands aim at the SDK device", () => {
   });
   it("refuses an empty track list", async () => {
     await expect(run(fake().ctx, "play_tracks", { uris: [] })).rejects.toBe("Nothing to play.");
+  });
+});
+
+describe("budget", () => {
+  function limited() {
+    const budget = new Budget();
+    budget.block(Date.now() + 3_600_000);
+    const f = vi.fn(async () => new Response("[true]"));
+    const api = new WebApi({ accessToken: async () => "t" }, { budget, fetch: f as unknown as typeof fetch });
+    const { ctx } = fake();
+    (ctx as { api: WebApi }).api = api;
+    return { ctx, f };
+  }
+  it("automatic library_contains is refused while rate-limited", async () => {
+    const { ctx, f } = limited();
+    await expect(run(ctx, "library_contains", { uris: ["a"], automatic: true })).rejects.toMatch(/rate limiting/);
+    await expect(run(ctx, "queue", { automatic: true })).rejects.toMatch(/rate limiting/);
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("user library_contains still goes through while rate-limited", async () => {
+    const { ctx, f } = limited();
+    expect(await run(ctx, "library_contains", { uris: ["a"] })).toEqual([true]);
+    expect(f).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -8,7 +8,7 @@ class QueueStore {
   error = $state<string | null>(null);
 
   #load = latestOnly(
-    () => api.queue(),
+    () => api.queue({ automatic: true }),
     (q) => {
       this.data = q;
       this.error = null;

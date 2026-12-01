@@ -40,7 +40,7 @@ export class LikesStore {
     if (uris.length === 0) return;
     uris.forEach((u) => this.#inFlight.add(u));
     api
-      .libraryContains(uris)
+      .libraryContains(uris, { automatic: true })
       .then((flags) => uris.forEach((u, i) => { if (!this.#saved.has(u)) this.#saved.set(u, flags[i] === true); }))
       .catch(() => {})
       .finally(() => uris.forEach((u) => this.#inFlight.delete(u)));

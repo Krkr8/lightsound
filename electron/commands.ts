@@ -74,6 +74,10 @@ function strs(a: Args, k: string): string[] {
   if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw bad(k);
   return v as string[];
 }
+/** Background callers (heart checks, queue refresh) mark themselves automatic so the budget counts them. */
+function auto(a: Args): { automatic: boolean } {
+  return { automatic: a.automatic === true };
+}
 function bool(a: Args, k: string): boolean {
   if (typeof a[k] !== "boolean") throw bad(k);
   return a[k] as boolean;
@@ -212,7 +216,7 @@ export const registry: Record<string, Command> = {
     if (mode !== "off" && mode !== "context" && mode !== "track") throw bad("mode");
     await ctx.api.repeatOn(target(ctx).device, mode);
   },
-  queue: async (_a, ctx) => ctx.api.queue(),
+  queue: async (a, ctx) => ctx.api.queue(auto(a)),
   add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),
   devices: async (_a, ctx) => ctx.api.devices(),
   transfer_playback: async (a, ctx) => ctx.api.transferPlayback(str(a, "deviceId"), bool(a, "play")),
@@ -242,7 +246,7 @@ export const registry: Record<string, Command> = {
   top_tracks: async (_a, ctx) => ctx.api.topTracks(),
   library_contains: async (a, ctx) => {
     const uris = strs(a, "uris");
-    return uris.length === 0 ? [] : ctx.api.libraryContains(uris);
+    return uris.length === 0 ? [] : ctx.api.libraryContains(uris, auto(a));
   },
   save_to_library: async (a, ctx) => ctx.api.saveToLibrary(strs(a, "uris")),
   remove_from_library: async (a, ctx) => ctx.api.removeFromLibrary(strs(a, "uris")),
