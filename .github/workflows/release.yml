@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # electron-builder's bundled fpm builds the deb; the rpm needs rpmbuild.
+      - run: sudo apt-get update && sudo apt-get install -y rpm
+      # npm ci runs the root postinstall, which downloads the castLabs Electron binary.
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+      - name: Build installers and upload them to a draft release (electron-builder's default for GitHub)
+        run: npm run dist -- --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

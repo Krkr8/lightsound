@@ -1,0 +1,130 @@
+<img src="assets/icon.svg" width="64" height="64" alt="">
+
+# LightSound
+
+A lightweight desktop player for your Spotify library, for Linux. It follows the layout of
+Spotify's desktop app, with its own name, icon, colours and font (Poppins).
+
+LightSound is an independent project. It is not made, endorsed or supported by Spotify.
+
+## What it does
+
+- Your library: playlists, albums, artists and Liked Songs, with sorting, filtering and list or
+  grid views. Create playlists and add songs to them.
+- Search for songs, artists, albums and playlists.
+- Album, playlist and artist pages, a home page built from what you play, and a queue.
+- Plays music on this computer, and controls your other Spotify devices (Spotify Connect).
+- Time-synced lyrics from [LRCLIB](https://lrclib.net), when it has them.
+- Page colours taken from the cover art.
+- Spotify's keyboard shortcuts (press <kbd>Ctrl</kbd> <kbd>/</kbd> to see them), scroll-wheel
+  volume, media keys, a tray icon, and a device name you can change.
+- Updates itself: when a new release is out, an update button appears in the top bar.
+
+## What you need
+
+- **Spotify Premium.** Spotify only allows playback in third-party apps for Premium accounts.
+- **Your own Spotify Client ID** (free, takes two minutes). Spotify asks every app in
+  development mode to use the user's own ID:
+  1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and create
+     an app.
+  2. Tick **Web API** and **Web Playback SDK**, and add this redirect URI exactly:
+     `http://127.0.0.1:8989/callback`
+  3. Copy the app's Client ID and paste it into LightSound when it asks.
+
+  The [setup guide](docs/setup.md) walks through it, with fixes for common problems.
+
+You don't need a browser. LightSound carries its own Chromium with Widevine, the component that
+plays protected audio. Widevine itself is downloaded the first time the app starts.
+
+## Install
+
+Download the `.deb` or `.rpm` from the
+[Releases page](https://github.com/Krkr8/lightsound/releases) and install it with your package
+manager (`sudo apt install ./light-sound_*.deb` or `sudo dnf install ./light-sound-*.rpm`). The
+command is `lightsound`. Later versions arrive through the app's update button, which asks for
+your password to install the new package.
+
+Linux on x86_64 is the only platform for now. Windows and macOS need a signing service for
+Widevine and are not planned for 1.0. There is no AppImage: it cannot carry the setuid
+`chrome-sandbox` helper, so it would fail to start on distributions that restrict unprivileged
+user namespaces, such as Ubuntu 24.04 and later.
+
+If you used LightSound 0.x, installing 1.0 replaces it. Your settings stay, and the app moves
+your Spotify sign-in over once. If that fails, it shows the sign-in screen. The optional
+second sign-in (below) has to be done again.
+
+## Sign-ins
+
+LightSound asks for one sign-in: your Spotify account, through your own Client ID. A second,
+optional sign-in, "artist and playlist details" in Settings, unlocks two things Spotify's Web
+API no longer returns to apps in development mode: an artist's popular songs, and the songs in
+playlists you follow but don't own. It uses the client ID of Spotify's own desktop app and
+Spotify's internal endpoints, an unofficial path that Spotify may block or that its terms may
+not allow. Without it, the Artist page hides Popular, and those playlists say "Connect artist and
+playlist details in Settings to see this." Playback doesn't depend on it.
+
+## Spotify's request limit
+
+Apps in development mode share a daily request quota that Spotify doesn't publish. When it runs
+out, Spotify refuses requests for many hours. LightSound keeps its own background requests to
+about 150 an hour (the 0.x version made about 720): it checks for playback on other devices
+every 45 seconds while the window is open and idle, every 60 seconds while this computer plays,
+and not at all while the window is hidden and nothing plays. If Spotify does limit requests, the
+app says "Spotify is limiting requests until HH:MM" and stops background requests until then.
+
+## Memory
+
+The 0.x version ran a window plus a hidden browser. On 1.0 one Chromium does both. A
+measurement spike with the real interface showed about 390–400 MB for the whole app idle,
+against about 700 MB for 0.x. Final numbers come with the release; measure your own with
+[`tools/measure-memory.py`](tools/measure-memory.py).
+
+## Privacy
+
+- Your Spotify sign-ins are encrypted with the desktop keyring (through Electron's
+  `safeStorage`) and stored in `~/.config/lightsound/`. Your Client ID and settings stay in
+  `~/.config/lightsound/settings.json`.
+- LightSound talks to three services: Spotify, LRCLIB for lyrics, and GitHub to check for
+  updates. For lyrics it sends the song's title, artist, album and length; the update check
+  sends nothing about you. Nothing else leaves your computer.
+- The Chromium sandbox is always on. The interface runs in a sandboxed page with context
+  isolation and no Node.js access, and can only call a fixed list of commands.
+
+## Build from source
+
+You need Node.js 24.
+
+```sh
+npm ci
+npm start              # build, then run in development
+npm run dist           # build the deb and rpm into release/
+```
+
+Building the rpm needs `rpmbuild` (package `rpm`). Tests and type checks:
+
+```sh
+npm test
+npm run check
+```
+
+`npm run dev` serves the interface alone in a normal browser; open `/preview.html` for it with
+made-up data, no Spotify account needed.
+
+If you start the app from a terminal inside another Electron app (VS Code, for example), that
+terminal sets `CHROME_DESKTOP`, and the castLabs build then crashes at start
+([castlabs/electron-releases#165](https://github.com/castlabs/electron-releases/issues/165)).
+The installed `lightsound` command is a small launcher that clears it first. From a source
+checkout, run `env -u CHROME_DESKTOP npm start`.
+
+## How it works
+
+[docs/architecture.md](docs/architecture.md) explains it in detail. Design notes and plans are
+in [`docs/superpowers/`](docs/superpowers/). To help out, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+LightSound is released under the [MIT License](LICENSE). The Poppins font it bundles is under
+the SIL Open Font License 1.1. Other components, including the castLabs build of Electron and
+Widevine, are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Created in [T3 Code](https://t3.codes).

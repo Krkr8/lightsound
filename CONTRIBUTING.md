@@ -1,0 +1,64 @@
+# Contributing to LightSound
+
+Bug reports, fixes and small improvements are welcome. For a bigger change, open an issue first
+so we can agree on the approach before you spend time on it.
+
+## Getting started
+
+You need Node.js 24. On Linux, building the rpm also needs `rpmbuild` (package `rpm`).
+
+```sh
+npm ci            # also downloads the castLabs Electron binary
+npm start         # build and run
+```
+
+If your terminal belongs to another Electron app (VS Code, for example), run
+`env -u CHROME_DESKTOP npm start`; see the README for why.
+
+To run the real app you need a Spotify Premium account and your own Client ID
+([setup guide](docs/setup.md)); every launch spends some of that Client ID's daily request
+quota, so keep one instance running while you test. For interface work you can skip both:
+`npm run dev`, then open the `/preview.html` page of the dev server for the interface with
+made-up data.
+
+[docs/architecture.md](docs/architecture.md) explains how the pieces fit together.
+
+## Before you open a pull request
+
+All of these should pass (CI runs them too):
+
+```sh
+npm test            # unit tests (vitest), interface and main process
+npm run check       # Svelte and TypeScript type checks
+```
+
+- Add or update tests for logic you change. Pure functions (parsing, colour maths, shortcut
+  matching, URL building, the poller's schedule) are tested directly; see the `*.test.ts` files
+  next to the code.
+- Keep to the existing style: small modules, comments that explain *why*, and no new
+  dependencies unless they clearly pay for themselves.
+- Never add `--no-sandbox` or `--no-zygote` anywhere: code, launcher, packaging or scripts.
+- Interface text is short and plain, in sentence case.
+
+## Memory and request budget
+
+`tools/measure-memory.py` measures the app's memory (run `--help` for the options). A change
+that adds background Spotify requests has to fit the budget of about 150 an hour; the poller and
+its intervals are in `electron/core/poller.ts`.
+
+## Privacy
+
+Never commit Client IDs, tokens, screenshots of your own account, or other personal data. The
+preview's made-up data is the place for examples.
+
+## Releases
+
+Pushing a tag such as `v1.0.1` runs the Release workflow, which builds the deb and rpm and
+uploads them, with `latest-linux.yml` (what the in-app updater reads), to a draft GitHub
+release. Bump the version in `package.json` first, and publish the
+draft by hand when it looks right.
+
+## License
+
+By contributing, you agree that your contribution is released under the project's
+[MIT License](LICENSE).

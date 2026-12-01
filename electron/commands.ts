@@ -180,6 +180,7 @@ export const registry: Record<string, Command> = {
     const id = str(a, "deviceId");
     if (!id) throw bad("deviceId");
     ctx.runtime.engineDeviceId = id;
+    console.log("player engine ready"); // tools/measure-memory.py waits for this line
     ctx.emit("engine-status", { state: "ready" });
   },
   engine_gone: async (_a, ctx) => {
