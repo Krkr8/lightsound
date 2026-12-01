@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { Updater, friendlyUpdateError, type UpdateBackend } from "./updater";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Updater, detectPackageKind, friendlyUpdateError, hasPrivilegeTool, inertBackend, type UpdateBackend } from "./updater";
 
 function backend(over: Partial<UpdateBackend> = {}): UpdateBackend {
   return {
@@ -10,12 +10,21 @@ function backend(over: Partial<UpdateBackend> = {}): UpdateBackend {
       p(100, 100);
     }),
     quitAndInstall: vi.fn(),
+    onError: (cb) => ((hooks.error = cb), () => void (hooks.error = null)),
+    onQuit: (cb) => ((hooks.quit = cb), () => void (hooks.quit = null)),
     ...over,
   };
 }
-function make(b: UpdateBackend, packaged = true) {
+const hooks: { error: ((e: unknown) => void) | null; quit: (() => void) | null } = { error: null, quit: null };
+afterEach(() => {
+  vi.useRealTimers();
+  hooks.error = hooks.quit = null;
+});
+/** Quits as soon as the installer starts, like the real app. */
+const quitting = (over: Partial<UpdateBackend> = {}) => backend({ quitAndInstall: vi.fn(() => queueMicrotask(() => hooks.quit?.())), ...over });
+function make(b: UpdateBackend, packaged = true, extra: { canElevate?: () => boolean; installTimeoutMs?: number } = {}) {
   const events: [string, unknown][] = [];
-  const u = new Updater({ version: "1.0.0", packaged, backend: b, emit: (e, p) => void events.push([e, p]) });
+  const u = new Updater({ version: "1.0.0", packaged, backend: b, emit: (e, p) => void events.push([e, p]), ...extra });
   return { u, events };
 }
 
@@ -42,7 +51,7 @@ describe("updater", () => {
     await expect(u.install()).rejects.toThrow(/by hand/);
   });
   it("progress events map to stages", async () => {
-    const b = backend();
+    const b = quitting();
     const { u, events } = make(b);
     await u.check();
     await u.install();
@@ -73,7 +82,7 @@ describe("updater", () => {
     expect(b.download).not.toHaveBeenCalled();
   });
   it("installing without a check first checks", async () => {
-    const b = backend();
+    const b = quitting();
     const { u } = make(b);
     await u.install();
     expect(b.check).toHaveBeenCalledTimes(1);
@@ -97,5 +106,76 @@ describe("updater", () => {
     const { u } = make(b);
     await expect(u.install()).rejects.toThrow(/cancel/i);
     expect(b.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("an error after quitAndInstall rejects with a plain message", async () => {
+    const b = backend({ quitAndInstall: vi.fn(() => queueMicrotask(() => hooks.error?.(new Error("Command failed: pkexec exit code 126")))) });
+    const { u } = make(b);
+    await expect(u.install()).rejects.toThrow("The update was cancelled.");
+    expect(hooks.error).toBeNull();
+    expect(hooks.quit).toBeNull();
+  });
+  it("other installer errors say what failed", async () => {
+    const b = backend({ quitAndInstall: vi.fn(() => queueMicrotask(() => hooks.error?.(new Error("dpkg: broken")))) });
+    const { u } = make(b);
+    await expect(u.install()).rejects.toThrow("The update couldn't be installed (dpkg: broken).");
+  });
+  it("no quit within the timeout rejects", async () => {
+    vi.useFakeTimers();
+    const { u } = make(backend(), true, { installTimeoutMs: 60_000 });
+    const p = u.install();
+    const assertion = expect(p).rejects.toThrow(/couldn't be installed/);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await assertion;
+    expect(hooks.quit).toBeNull();
+  });
+  it("a normal quit resolves and cleans up", async () => {
+    const { u } = make(quitting());
+    await expect(u.install()).resolves.toBeUndefined();
+    expect(hooks.error).toBeNull();
+  });
+  it("rejects a second install and check returns the last info meanwhile", async () => {
+    const b = backend();
+    const { u } = make(b);
+    const first = await u.check();
+    const p = u.install();
+    await expect(u.install()).rejects.toThrow("An update is already being installed.");
+    (b.check as ReturnType<typeof vi.fn>).mockClear();
+    expect(await u.check()).toBe(first);
+    expect(b.check).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(hooks.quit).not.toBeNull());
+    hooks.quit!();
+    await p;
+  });
+  it("can install again after a failed install", async () => {
+    const failing = backend({ quitAndInstall: vi.fn(() => queueMicrotask(() => hooks.error?.(new Error("x")))) });
+    const { u } = make(failing);
+    await expect(u.install()).rejects.toThrow();
+    await expect(u.install()).rejects.toThrow(/couldn't be installed/);
+  });
+  it("detects the package type", () => {
+    expect(detectPackageKind(() => "deb\n")).toBe("deb");
+    expect(detectPackageKind(() => " rpm ")).toBe("rpm");
+    expect(detectPackageKind(() => "pacman")).toBeNull();
+    expect(detectPackageKind(() => null)).toBeNull();
+    expect(detectPackageKind(() => { throw new Error("ENOENT"); })).toBeNull();
+  });
+  it("finds pkexec or sudo on PATH", () => {
+    expect(hasPrivilegeTool("/usr/bin:/bin", (f) => f === "/bin/sudo")).toBe(true);
+    expect(hasPrivilegeTool("/usr/bin", (f) => f === "/usr/bin/pkexec")).toBe(true);
+    expect(hasPrivilegeTool("/usr/bin", () => false)).toBe(false);
+    expect(hasPrivilegeTool(undefined, () => true)).toBe(false);
+  });
+  it("cannot install without pkexec or sudo", async () => {
+    const { u } = make(backend(), true, { canElevate: () => false });
+    expect(await u.check()).toMatchObject({ available: true, kind: "deb", canInstall: false });
+    await expect(u.install()).rejects.toThrow(/pkexec or sudo/);
+  });
+  it("the development backend does nothing", async () => {
+    const b = inertBackend("1.0.0");
+    expect(b.kind).toBeNull();
+    expect(await b.check()).toEqual({ available: false, version: "1.0.0", notes: null });
+    b.onError(() => {})();
+    b.onQuit(() => {})();
   });
 });

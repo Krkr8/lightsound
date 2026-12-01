@@ -28,6 +28,45 @@ export interface UpdateBackend {
   download(onProgress: (downloaded: number, total: number) => void): Promise<void>;
   /** Runs the installer (the polkit prompt shows) and relaunches. */
   quitAndInstall(): void;
+  /** Failures reported by the updater (cancelled polkit prompt, dpkg/dnf errors). Returns an unsubscribe. */
+  onError(cb: (e: unknown) => void): () => void;
+  /** The app is quitting to finish the install. Returns an unsubscribe. */
+  onQuit(cb: () => void): () => void;
+}
+
+/** electron-updater's own rule: the build writes 'deb' or 'rpm' into resources/package-type. */
+export function detectPackageKind(read: () => string | null): InstallKind | null {
+  try {
+    const v = read()?.trim();
+    return v === "deb" || v === "rpm" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when pkexec or sudo is on PATH, so the installer can be run with privileges. */
+export function hasPrivilegeTool(pathEnv: string | undefined, exists: (file: string) => boolean): boolean {
+  const dirs = (pathEnv ?? "").split(":").filter(Boolean);
+  return dirs.some((d) => exists(`${d}/pkexec`) || exists(`${d}/sudo`));
+}
+
+/** Backend for development builds: nothing to check, nothing to install. */
+export function inertBackend(version: string): UpdateBackend {
+  return {
+    kind: null,
+    check: async () => ({ available: false, version, notes: null }),
+    download: async () => {},
+    quitAndInstall: () => {},
+    onError: () => () => {},
+    onQuit: () => () => {},
+  };
+}
+
+/** Plain text for a failure while installing. */
+export function installError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/exit code 12[67]|pkexec|dismissed|not authori[sz]ed|authentication|cancel/i.test(msg)) return "The update was cancelled.";
+  return `The update couldn't be installed (${msg.replace(/^Error: /, "").split("\n")[0].slice(0, 160)}).`;
 }
 
 /** Turns low-level failures into text the user can act on. */
@@ -44,6 +83,8 @@ export function friendlyUpdateError(e: unknown): string {
 
 export class Updater {
   private last: { available: boolean } | null = null;
+  private lastInfo: UpdateInfo | null = null;
+  private installing = false;
 
   constructor(
     private readonly o: {
@@ -51,6 +92,10 @@ export class Updater {
       packaged: boolean;
       backend: UpdateBackend;
       emit: (event: string, payload: unknown) => void;
+      /** Whether pkexec or sudo exists; without one the app can't install by itself. */
+      canElevate?: () => boolean;
+      /** How long to wait for the app to quit after the installer started. */
+      installTimeoutMs?: number;
     },
   ) {}
 
@@ -60,19 +105,21 @@ export class Updater {
 
   async check(): Promise<UpdateInfo> {
     if (!this.o.packaged) return this.devInfo();
+    if (this.installing && this.lastInfo) return this.lastInfo;
     try {
       const r = await this.o.backend.check();
       this.last = { available: r.available };
       const kind = this.o.backend.kind;
-      return {
+      const canElevate = this.o.canElevate?.() ?? true;
+      return (this.lastInfo = {
         current: this.o.version,
         latest: r.version,
         available: r.available,
         notes: r.notes,
         pageUrl: RELEASES_URL,
         kind,
-        canInstall: r.available && kind !== null,
-      };
+        canInstall: r.available && kind !== null && canElevate,
+      });
     } catch (e) {
       throw new Error(friendlyUpdateError(e));
     }
@@ -80,25 +127,57 @@ export class Updater {
 
   async install(): Promise<void> {
     if (!this.o.packaged) throw new Error("This is a development build and can't update itself.");
+    if (this.installing) throw new Error("An update is already being installed.");
     if (this.o.backend.kind === null) throw new Error("This copy can't update itself. Download the new version from the releases page and install it by hand.");
-    if (!this.last) await this.check();
-    if (!this.last?.available) throw new Error("LightSound is up to date.");
-    const send = (stage: UpdateProgress["stage"], downloaded: number, total: number) =>
-      this.o.emit("update-progress", { stage, downloaded, total } satisfies UpdateProgress);
-    let done = 0;
-    let all = 0;
+    if (this.o.canElevate && !this.o.canElevate()) throw new Error("Updating needs pkexec or sudo, and neither was found. Install the new version by hand.");
+    this.installing = true;
     try {
-      send("downloading", 0, 0);
-      await this.o.backend.download((d, t) => {
-        done = d;
-        all = t;
-        send("downloading", d, t);
-      });
+      if (!this.last) await this.check();
+      if (!this.last?.available) throw new Error("LightSound is up to date.");
+      const send = (stage: UpdateProgress["stage"], downloaded: number, total: number) =>
+        this.o.emit("update-progress", { stage, downloaded, total } satisfies UpdateProgress);
+      let done = 0;
+      let all = 0;
+      try {
+        send("downloading", 0, 0);
+        await this.o.backend.download((d, t) => {
+          done = d;
+          all = t;
+          send("downloading", d, t);
+        });
+      } catch (e) {
+        throw new Error(friendlyUpdateError(e));
+      }
       send("installing", done, all);
-      this.o.backend.quitAndInstall();
-      send("restarting", done, all);
-    } catch (e) {
-      throw new Error(friendlyUpdateError(e));
+      await this.runInstaller(() => send("restarting", done, all));
+    } finally {
+      this.installing = false;
     }
+  }
+
+  /** Starts the installer and waits for the app to quit; a reported error or a stall rejects. */
+  private runInstaller(restarting: () => void): Promise<void> {
+    const b = this.o.backend;
+    return new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const offs: (() => void)[] = [];
+      const finish = (fn: () => void) => {
+        clearTimeout(timer);
+        offs.forEach((f) => f());
+        fn();
+      };
+      offs.push(b.onError((e) => finish(() => reject(new Error(installError(e))))));
+      offs.push(b.onQuit(() => finish(resolve)));
+      timer = setTimeout(
+        () => finish(() => reject(new Error("The update couldn't be installed (the installer didn't finish)."))),
+        this.o.installTimeoutMs ?? 60_000,
+      );
+      try {
+        b.quitAndInstall();
+        restarting();
+      } catch (e) {
+        finish(() => reject(new Error(installError(e))));
+      }
+    });
   }
 }

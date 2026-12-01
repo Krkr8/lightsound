@@ -14,8 +14,8 @@ import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
 import { Budget } from "./core/budget";
 import { Poller } from "./core/poller";
 import { WebApi } from "./core/webapi";
-import { Updater } from "./core/updater";
-import { electronUpdaterBackend } from "./updater-backend";
+import { Updater, inertBackend } from "./core/updater";
+import { canElevate, electronUpdaterBackend } from "./updater-backend";
 import { createTray, showWindow } from "./tray";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
@@ -98,7 +98,8 @@ const ctx: Ctx = {
   updater: new Updater({
     version: app.getVersion(),
     packaged: app.isPackaged,
-    backend: app.isPackaged ? electronUpdaterBackend() : { kind: null, check: async () => ({ available: false, version: app.getVersion(), notes: null }), download: async () => {}, quitAndInstall: () => {} },
+    backend: app.isPackaged ? electronUpdaterBackend() : inertBackend(app.getVersion()),
+    canElevate,
     emit,
   }),
 };
