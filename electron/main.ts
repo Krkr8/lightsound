@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
 import { LyricsClient } from "./core/lyrics";
+import { MetadataClient } from "./core/metadata/client";
 import { LoginGate, registry, type Ctx, type Runtime } from "./commands";
 import { startServer } from "./server";
 import { SettingsStore } from "./core/settings";
@@ -90,6 +91,7 @@ const ctx: Ctx = {
   tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
   runtime,
   lyrics: new LyricsClient({ version: app.getVersion() }),
+  meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force) }),
   poke: () => poller.poke(),
   burst: () => poller.burst(),
   setLocalPlaying: (v) => poller.setLocalPlaying(v),

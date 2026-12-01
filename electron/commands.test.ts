@@ -3,13 +3,22 @@ import { describe, expect, it, vi } from "vitest";
 import { dispatch } from "./bridge";
 import { registry, type Ctx } from "./commands";
 import { Budget } from "./core/budget";
-import { WebApi } from "./core/webapi";
+import { ApiError, WebApi } from "./core/webapi";
 import { DEFAULT_SETTINGS, type Settings } from "./core/settings";
 import type { Token } from "./core/types";
 
+const metaTrack = { id: "m", name: "From metadata", uri: "spotify:track:m" };
 const goodToken: Token = { access: "a", refresh: "r", expiresAt: 9e9, scopes: ["streaming", "user-read-email", "user-read-private"] };
 
-function fake(over: { engine?: string | null; remote?: boolean; playing?: boolean; tokens?: Partial<Record<string, Token>> } = {}) {
+function fake(
+  over: {
+    engine?: string | null;
+    remote?: boolean;
+    playing?: boolean;
+    tokens?: Partial<Record<string, Token>>;
+    api?: Record<string, (...a: unknown[]) => unknown>;
+  } = {},
+) {
   const events: [string, unknown][] = [];
   let settings: Settings = { ...DEFAULT_SETTINGS, client_id: "0123456789abcdef0123456789abcdef" };
   const calls: [string, ...unknown[]][] = [];
@@ -18,6 +27,7 @@ function fake(over: { engine?: string | null; remote?: boolean; playing?: boolea
     {
       get: (_t, name: string) => async (...a: unknown[]) => {
         calls.push([name, ...a]);
+        if (over.api?.[name]) return over.api[name](...a);
         return name === "libraryContains" ? [true] : undefined;
       },
     },
@@ -40,6 +50,10 @@ function fake(over: { engine?: string | null; remote?: boolean; playing?: boolea
       lastState: over.playing === undefined ? null : { playing: over.playing, volume: 0 },
     },
     lyrics: { get: vi.fn(async () => ({ synced: null, plain: "la", instrumental: false })) },
+    meta: {
+      artistTopTracks: vi.fn(async () => [metaTrack]),
+      playlistTracks: vi.fn(async (_id: string, offset: number, limit: number) => ({ items: [metaTrack], total: 1, offset, limit, next: null })),
+    },
     poke: vi.fn(),
     burst: vi.fn(),
     setLocalPlaying: vi.fn(),
@@ -279,6 +293,54 @@ describe("sign-in and settings", () => {
     expect(await run(ctx, "check_update")).toEqual({ available: false });
     await run(ctx, "install_update");
     expect(ctx.updater.install).toHaveBeenCalledTimes(1);
-    expect(await run(ctx, "artist_top_tracks", { id: "x" })).toEqual([]);
+  });
+});
+
+describe("metadata fallbacks", () => {
+  const meta = { metadata: goodToken };
+  const webPage = (items: unknown[]) => async () => ({ items, total: items.length, offset: 0, limit: 100, next: null });
+  const webItem = { added_at: null, item: { type: "track", id: "w", name: "From web", uri: "spotify:track:w", duration_ms: 1, explicit: false, artists: [], album: null, is_playable: true, is_local: false } };
+
+  it("artist_top_tracks needs the metadata sign-in", async () => {
+    const { ctx } = fake();
+    await expect(run(ctx, "artist_top_tracks", { id: "x" })).rejects.toBe("Playback is not connected yet.");
+    expect(ctx.meta.artistTopTracks).not.toHaveBeenCalled();
+  });
+  it("artist_top_tracks reads the metadata service", async () => {
+    const { ctx } = fake({ tokens: meta });
+    expect(await run(ctx, "artist_top_tracks", { id: "x" })).toEqual([metaTrack]);
+    expect(ctx.meta.artistTopTracks).toHaveBeenCalledWith("x");
+  });
+  it("a Web API page with tracks is used as is", async () => {
+    const { ctx } = fake({ tokens: meta, api: { playlistItems: webPage([webItem]) } });
+    const page = (await run(ctx, "playlist_tracks", { id: "p", offset: 0 })) as { items: { name: string }[] };
+    expect(page.items.map((t) => t.name)).toEqual(["From web"]);
+    expect(ctx.meta.playlistTracks).not.toHaveBeenCalled();
+  });
+  it("an empty first page falls back to the metadata service", async () => {
+    const { ctx } = fake({ tokens: meta, api: { playlistItems: webPage([]) } });
+    expect(await run(ctx, "playlist_tracks", { id: "p", offset: 0 })).toMatchObject({ items: [metaTrack] });
+    expect(ctx.meta.playlistTracks).toHaveBeenCalledWith("p", 0, 100);
+  });
+  it("an empty first page keeps the Web API page if the metadata service fails", async () => {
+    const { ctx } = fake({ tokens: meta, api: { playlistItems: webPage([]) } });
+    vi.mocked(ctx.meta.playlistTracks).mockRejectedValueOnce(new Error("boom"));
+    expect(await run(ctx, "playlist_tracks", { id: "p", offset: 0 })).toMatchObject({ items: [], total: 0 });
+  });
+  it("an empty first page without the metadata sign-in asks to connect", async () => {
+    const { ctx } = fake({ api: { playlistItems: webPage([]) } });
+    await expect(run(ctx, "playlist_tracks", { id: "p", offset: 0 })).rejects.toBe("Playback is not connected yet.");
+  });
+  it("403/404 from the Web API reads that page from the metadata service", async () => {
+    for (const status of [403, 404]) {
+      const { ctx } = fake({ tokens: meta, api: { playlistItems: async () => { throw ApiError.http(status, ""); } } });
+      expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ items: [metaTrack], offset: 100 });
+      expect(ctx.meta.playlistTracks).toHaveBeenCalledWith("p", 100, 100);
+    }
+  });
+  it("other Web API errors are not hidden", async () => {
+    const { ctx } = fake({ tokens: meta, api: { playlistItems: async () => { throw ApiError.http(500, "x"); } } });
+    await expect(run(ctx, "playlist_tracks", { id: "p", offset: 0 })).rejects.toMatch(/500/);
+    expect(ctx.meta.playlistTracks).not.toHaveBeenCalled();
   });
 });

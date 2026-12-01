@@ -2,7 +2,8 @@ import type { BrowserWindow } from "electron";
 import type { SignInOptions } from "./core/auth";
 import { cleanDeviceName, type SettingsStore } from "./core/settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./core/auth";
-import { playBody, volumePercent, type WebApi } from "./core/webapi";
+import { ApiError, playBody, volumePercent, type WebApi } from "./core/webapi";
+import { playlistSource, type MetadataClient } from "./core/metadata/client";
 import { playlistItemTrack, type PlayerState } from "./core/models";
 import type { TokenKind } from "./core/tokens";
 import type { Token } from "./core/types";
@@ -45,6 +46,8 @@ export interface Ctx {
   tokens: { load(kind: TokenKind): Token | null; save(kind: TokenKind, t: Token): void; clear(kind?: TokenKind): void };
   runtime: Runtime;
   lyrics: Pick<LyricsClient, "get">;
+  /** Spotify's metadata service, for data the Web API no longer serves (needs the metadata sign-in). */
+  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
   /** Polls every 5 s for a minute (Devices panel opened, playback transferred). */
@@ -61,6 +64,13 @@ export type Command = (args: Record<string, unknown>, ctx: Ctx) => Promise<unkno
 type Args = Record<string, unknown>;
 
 const STARTING = "The player is still starting. Try again in a moment.";
+const NOT_CONNECTED = "Playback is not connected yet.";
+/** Pages read from the metadata service, as in 0.x. */
+const META_PAGE = 100;
+
+function requireMetadata(ctx: Ctx): void {
+  if (!ctx.tokens.load("metadata")) throw new Error(NOT_CONNECTED);
+}
 const bad = (what: string) => new Error(`Invalid ${what}.`);
 
 function str(a: Args, k: string): string {
@@ -257,11 +267,28 @@ export const registry: Record<string, Command> = {
   me: async (_a, ctx) => ctx.api.me(),
   my_playlists: async (a, ctx) => ctx.api.myPlaylists(num(a, "offset", 0)),
   playlist: async (a, ctx) => ctx.api.playlist(str(a, "id")),
+  // Web API first; playlists the user only follows (empty or 403/404 since Feb 2026) fall back
+  // to the metadata service.
   playlist_tracks: async (a, ctx) => {
-    // TODO(Task 11): when the first page is empty or Spotify answers 403/404 (playlists the
-    // user only follows), fall back to the metadata API instead of showing nothing.
-    const page = await ctx.api.playlistItems(str(a, "id"), num(a, "offset", 0));
-    return { ...page, items: page.items.map(playlistItemTrack).filter((t) => t !== null) };
+    const id = str(a, "id");
+    const offset = num(a, "offset", 0);
+    let page;
+    try {
+      page = await ctx.api.playlistItems(id, offset);
+    } catch (e) {
+      if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) throw e;
+      requireMetadata(ctx);
+      return ctx.meta.playlistTracks(id, offset, META_PAGE);
+    }
+    const tracks = { ...page, items: page.items.map(playlistItemTrack).filter((t) => t !== null) };
+    switch (playlistSource(offset, tracks.items.length === 0, ctx.tokens.load("metadata") !== null)) {
+      case "web":
+        return tracks;
+      case "metadata":
+        return ctx.meta.playlistTracks(id, 0, META_PAGE).catch(() => tracks);
+      case "need-playback":
+        throw new Error(NOT_CONNECTED);
+    }
   },
   search: async (a, ctx) => ctx.api.search(str(a, "q"), strs(a, "types"), num(a, "offset", 0)),
   saved_tracks: async (a, ctx) => ctx.api.savedTracks(num(a, "offset", 0)),
@@ -271,8 +298,10 @@ export const registry: Record<string, Command> = {
   album_tracks: async (a, ctx) => ctx.api.albumTracks(str(a, "id"), num(a, "offset", 0)),
   artist: async (a, ctx) => ctx.api.artist(str(a, "id")),
   artist_albums: async (a, ctx) => ctx.api.artistAlbums(str(a, "id"), str(a, "groups"), num(a, "offset", 0)),
-  // TODO(Task 11): top tracks via the metadata API.
-  artist_top_tracks: async () => [],
+  artist_top_tracks: async (a, ctx) => {
+    requireMetadata(ctx);
+    return ctx.meta.artistTopTracks(str(a, "id"));
+  },
   recently_played: async (_a, ctx) => ctx.api.recentlyPlayed(),
   top_artists: async (_a, ctx) => ctx.api.topArtists(),
   top_tracks: async (_a, ctx) => ctx.api.topTracks(),
