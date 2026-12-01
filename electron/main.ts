@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, webFrameMain, type WebContents } from "electron";
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -7,6 +7,7 @@ import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
 import { LyricsClient } from "./core/lyrics";
 import { MetadataClient } from "./core/metadata/client";
+import { SDK_ORIGIN, mediaShim } from "./mediaShim";
 import { LoginGate, registry, type Ctx, type Runtime } from "./commands";
 import { startServer } from "./server";
 import { SettingsStore } from "./core/settings";
@@ -208,6 +209,21 @@ async function createWindow(): Promise<void> {
   wc.setWindowOpenHandler(({ url: target }) => {
     openExternal(target);
     return { action: "deny" };
+  });
+
+  // The media notification follows Spotify's player iframe (it plays the audio): give it the
+  // track details and route its buttons back to the page. See mediaShim.ts.
+  wc.on("did-frame-finish-load", (_e, isMainFrame, frameProcessId, frameRoutingId) => {
+    if (isMainFrame) return;
+    const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
+    if (!frame || frame.isDestroyed()) return;
+    let frameOrigin = "";
+    try {
+      frameOrigin = new URL(frame.url).origin;
+    } catch {
+      return;
+    }
+    if (frameOrigin === SDK_ORIGIN) frame.executeJavaScript(mediaShim(origin)).catch(() => {});
   });
 
   // Dev-only check that the renderer has no Node globals.

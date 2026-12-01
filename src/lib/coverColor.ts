@@ -92,14 +92,17 @@ export function headerColors(rgb: Rgb | null): { bright: string; dark: string } 
   };
 }
 
-/** Lyrics view colours (reference: background L ≈ 0.32, upcoming lines L ≈ 0.86, sung lines white). */
+/**
+ * Lyrics view colours: background L ≈ 0.32, sung lines white. Upcoming lines sit at L 0.62 (darker
+ * than the reference's 0.86) so the current line stands out clearly from the next one.
+ */
 export function lyricsPalette(rgb: Rgb | null): { background: string; active: string; inactive: string } {
   const colour = rgb && !dull(rgb);
   const h = colour ? toOklch(rgb)[2] : 0;
   return {
     background: colour ? css(fromOklch([0.325, 0.13, h])) : css(GREY_DARK),
     active: "rgb(255, 255, 255)",
-    inactive: css(fromOklch([0.86, colour ? 0.08 : 0, h])),
+    inactive: css(fromOklch([0.62, colour ? 0.1 : 0, h])),
   };
 }
 

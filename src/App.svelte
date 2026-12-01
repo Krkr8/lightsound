@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { api, events, type AuthStatus } from "./lib/ipc";
   import { player, emptyState } from "./lib/player.svelte";
-  import { installMediaSession, type MediaSessionLike } from "./lib/mediaSession";
+  import { SdkFrameSession, installMediaSession, plainMetadata, sdkFrame } from "./lib/mediaSession";
   import { engine } from "./lib/engine.svelte";
   import { updater } from "./lib/updater.svelte";
   import { library } from "./lib/library.svelte";
@@ -85,9 +85,11 @@
     const stopUpdater = updater.init();
     const stopTips = installTooltips();
     const stopKeys = installShortcuts();
-    syncMedia = typeof navigator !== "undefined" && "mediaSession" in navigator
-      ? installMediaSession({ session: navigator.mediaSession as unknown as MediaSessionLike, api, get: () => player.state })
-      : () => {};
+    // The notification follows the SDK's iframe (it plays the audio); see SdkFrameSession.
+    const mediaFrame = new SdkFrameSession(() => sdkFrame());
+    const onMessage = (e: MessageEvent) => mediaFrame.onMessage(e);
+    window.addEventListener("message", onMessage);
+    syncMedia = installMediaSession({ session: mediaFrame, api, get: () => player.state, makeMetadata: plainMetadata });
     const mediaTick = setInterval(() => syncMedia(), 5000);
     refreshStatus();
     api.playerState().then((s) => { if (s.trackUri) player.state = s; }).catch(() => {});
@@ -97,6 +99,7 @@
     return () => {
       clearInterval(tick);
       clearInterval(mediaTick);
+      window.removeEventListener("message", onMessage);
       window.removeEventListener("resize", onResize);
       stopEngine();
       stopUpdater();

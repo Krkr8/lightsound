@@ -1,6 +1,7 @@
 <script lang="ts">
   import { library } from "../lib/library.svelte";
   import { router, type Route } from "../lib/router.svelte";
+  import { ui } from "../lib/ui.svelte";
   import { mergeLibrary, type LibraryItem } from "../lib/collections";
   import { searchLibrary, sortLibrary, type LibraryView } from "../lib/librarySort";
   import { imageFor } from "../lib/format";
@@ -56,7 +57,7 @@
         title={iconOnly ? item.name : undefined}
         aria-label={iconOnly ? `${item.name}, ${item.subtitle}` : undefined}
         data-region={first ? (view === "cards" ? "libx-card" : "lib-row") : undefined}
-        onclick={() => router.go(route)}
+        onclick={() => { ui.libExpanded = false; router.go(route); }}
       >
         {#if view !== "compact"}
           <span class="art" class:round data-region={first ? (view === "cards" ? "libx-card-image" : "lib-row-image") : undefined}>

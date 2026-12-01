@@ -36,11 +36,15 @@ describe("palettes", () => {
     expect(r).toBeGreaterThan(g);
     expect(g).toBeGreaterThan(b);
   });
-  it("lyrics: white lines on the dark colour, upcoming lines a light tint", () => {
+  it("lyrics: white lines on the dark colour, upcoming lines a clearly darker tint", () => {
     const p = lyricsPalette([136, 32, 48]);
     expect(p.active).toBe("rgb(255, 255, 255)");
     const tint = p.inactive.match(/\d+/g)!.map(Number) as Rgb;
-    expect(toOklch(tint)[0]).toBeCloseTo(0.86, 1);
+    expect(toOklch(tint)[0]).toBeCloseTo(0.62, 2);
     expect(tint[0]).toBeGreaterThan(tint[1]);
+    // Still readable on the background, but well apart from the white current line.
+    const bg = p.background.match(/\d+/g)!.map(Number) as Rgb;
+    expect(toOklch(tint)[0] - toOklch(bg)[0]).toBeGreaterThan(0.25);
+    expect(1 - toOklch(tint)[0]).toBeGreaterThan(0.3);
   });
 });
