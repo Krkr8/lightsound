@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
+import { LyricsClient } from "./core/lyrics";
 import { LoginGate, registry, type Ctx, type Runtime } from "./commands";
 import { startServer } from "./server";
 import { SettingsStore } from "./core/settings";
@@ -80,6 +81,7 @@ const ctx: Ctx = {
   auth,
   tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
   runtime,
+  lyrics: new LyricsClient({ version: app.getVersion() }),
   poke: () => {}, // Task 13: wakes the poller
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),

@@ -6,6 +6,7 @@ import { playBody, volumePercent, type WebApi } from "./core/webapi";
 import { playlistItemTrack, type PlayerState } from "./core/models";
 import type { TokenKind } from "./core/tokens";
 import type { Token } from "./core/types";
+import type { LyricsClient } from "./core/lyrics";
 import { APP_NAME, chooseTarget, validateClientId } from "./core/target";
 
 /** Tracks one browser sign-in at a time so `cancel_login` can stop it. */
@@ -40,6 +41,7 @@ export interface Ctx {
   auth: { accessToken(kind: TokenKind, force?: boolean): Promise<string> };
   tokens: { load(kind: TokenKind): Token | null; save(kind: TokenKind, t: Token): void; clear(kind?: TokenKind): void };
   runtime: Runtime;
+  lyrics: Pick<LyricsClient, "get">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
   /** Browser sign-in; main supplies how to open the browser. */
@@ -253,11 +255,9 @@ export const registry: Record<string, Command> = {
   create_playlist: async (a, ctx) => ctx.api.createPlaylist(str(a, "name")),
   add_to_playlist: async (a, ctx) => ctx.api.addToPlaylist(str(a, "playlistId"), strs(a, "uris")),
 
+  lyrics: async (a, ctx) => ctx.lyrics.get(str(a, "uri"), str(a, "artist"), str(a, "title"), str(a, "album"), num(a, "durationMs")),
+
   // ---- Later tasks ----
-  // TODO(Task 10): LRCLIB lyrics.
-  lyrics: async () => {
-    throw new Error("Lyrics aren't available yet");
-  },
   // TODO(Task 15): in-app updates.
   check_update: async () => {
     throw new Error("Updates aren't set up yet");

@@ -39,6 +39,7 @@ function fake(over: { engine?: string | null; remote?: boolean; playing?: boolea
       remoteActive: over.remote ?? false,
       lastState: over.playing === undefined ? null : { playing: over.playing, volume: 0 },
     },
+    lyrics: { get: vi.fn(async () => ({ synced: null, plain: "la", instrumental: false })) },
     poke: vi.fn(),
     signIn: vi.fn(async () => goodToken),
     login: { begin: () => new AbortController().signal, cancel: vi.fn() },
@@ -224,9 +225,15 @@ describe("sign-in and settings", () => {
     expect(s.close_to_tray).toBe(true);
     expect(s.engine).toBe("browser");
   });
+  it("lyrics passes the track to the client", async () => {
+    const { ctx } = fake();
+    const q = { uri: "spotify:track:1", artist: "A", title: "T", album: "Al", durationMs: 1000 };
+    expect(await run(ctx, "lyrics", q)).toEqual({ synced: null, plain: "la", instrumental: false });
+    expect(ctx.lyrics.get).toHaveBeenCalledWith("spotify:track:1", "A", "T", "Al", 1000);
+    await expect(run(ctx, "lyrics", {})).rejects.toBe("Invalid uri.");
+  });
   it("later-task commands answer plainly", async () => {
     const { ctx } = fake();
-    await expect(run(ctx, "lyrics", {})).rejects.toBe("Lyrics aren't available yet");
     await expect(run(ctx, "check_update")).rejects.toBe("Updates aren't set up yet");
     expect(await run(ctx, "artist_top_tracks", { id: "x" })).toEqual([]);
   });
