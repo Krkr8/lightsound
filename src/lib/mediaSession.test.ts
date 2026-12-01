@@ -69,3 +69,15 @@ test("handlers do nothing without a track", () => {
   handlers.nexttrack();
   expect(api.next).not.toHaveBeenCalled();
 });
+
+test("position advances while playing and stays put while paused", () => {
+  const api = { togglePlay: vi.fn(), next: vi.fn(), prev: vi.fn(), seek: vi.fn() };
+  const run = (state: PlayerState) => {
+    const session: MediaSessionLike = { metadata: null, playbackState: "none", setActionHandler: () => {}, setPositionState: vi.fn() };
+    installMediaSession({ session, api, get: () => state, now: () => 4000, makeMetadata: (i) => i as unknown as MediaMetadata })();
+    return session.setPositionState;
+  };
+  const stale = { ...track, positionMs: 5000, updatedAtMs: 1000 };
+  expect(run({ ...stale, playing: true })).toHaveBeenLastCalledWith({ duration: 200, position: 8, playbackRate: 1 });
+  expect(run({ ...stale, playing: false })).toHaveBeenLastCalledWith({ duration: 200, position: 5, playbackRate: 1 });
+});

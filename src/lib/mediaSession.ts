@@ -1,4 +1,5 @@
 import type { PlayerState } from "./ipc";
+import { positionAt } from "./player.svelte";
 
 type Action = "play" | "pause" | "nexttrack" | "previoustrack" | "seekto";
 
@@ -31,6 +32,8 @@ export interface MediaSessionDeps {
   session: MediaSessionLike;
   api: MediaApi;
   get(): PlayerState;
+  /** Wall clock in ms; defaults to Date.now. */
+  now?(): number;
   makeMetadata?(init: NonNullable<ReturnType<typeof metadataFor>>): MediaMetadata;
 }
 
@@ -63,7 +66,7 @@ export function installMediaSession(d: MediaSessionDeps): () => void {
     d.session.playbackState = !m ? "none" : s.playing ? "playing" : "paused";
     if (m && s.durationMs > 0) {
       try {
-        d.session.setPositionState?.({ duration: s.durationMs / 1000, position: Math.min(s.positionMs, s.durationMs) / 1000, playbackRate: 1 });
+        d.session.setPositionState?.({ duration: s.durationMs / 1000, position: positionAt(s, (d.now ?? Date.now)()) / 1000, playbackRate: 1 });
       } catch { /* invalid position */ }
     }
   };
