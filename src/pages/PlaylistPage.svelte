@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { router } from "../lib/router.svelte";
   import { untrack } from "svelte";
   import { api, type Playlist, type Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
@@ -50,7 +51,7 @@
 
   const NOT_LISTABLE =
     "Spotify only lets apps list the songs of playlists you own or collaborate on. You can still play this one with the button above.";
-  const NEEDS_PLAYBACK = "Connect playback to see the songs of playlists you follow.";
+  const NEEDS_PLAYBACK = "Connect artist and playlist details in Settings to see this.";
 
   /** Song count from the library summary or the playlist itself; 0 if unknown. */
   function knownTotal(forId: string): number {
@@ -123,7 +124,11 @@
     {/snippet}
     {#snippet tools()}{#if !restricted}<TrackTools bind:sort bind:view bind:query />{/if}{/snippet}
     {#if restricted}
-      <p class="note">{restricted}</p>
+      <p class="note">
+        {#if restricted === NEEDS_PLAYBACK}
+          Connect artist and playlist details in <button class="retry" onclick={() => router.go({ name: "settings" })}>Settings</button> to see this.
+        {:else}{restricted}{/if}
+      </p>
     {:else}
       <TrackTable
         tracks={shown}
@@ -140,6 +145,7 @@
 <style>
   .desc { margin: 0 0 4px; flex-basis: 100%; color: rgba(255, 255, 255, 0.7); font-size: var(--fs-sm); }
   .note, .loading { margin: 0 var(--spacing); color: var(--text-2); line-height: 1.5; font-size: var(--fs-sm); }
+  .retry { text-decoration: underline; color: var(--text); }
   .note { padding: 16px; background: rgba(0, 0, 0, 0.25); border-radius: var(--radius); max-width: 640px; }
   .msg { padding: 64px 24px; }
   .msg p { color: var(--text-2); }

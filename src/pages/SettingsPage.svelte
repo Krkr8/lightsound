@@ -35,7 +35,22 @@
     }
   }
 
+  let detailsConnected = $state(false);
+  let connecting = $state(false);
+  async function connectDetails() {
+    connecting = true;
+    try {
+      await api.connectPlayback();
+      detailsConnected = (await api.authStatus()).streaming;
+    } catch (e) {
+      notify.error(e);
+    } finally {
+      connecting = false;
+    }
+  }
+
   onMount(() => {
+    api.authStatus().then((a) => (detailsConnected = a.streaming)).catch(() => {});
     api.getSettings().then((s) => (settings = s)).catch(notify.error);
     appVersion().then((v) => (version = v ?? "")).catch(() => {});
   });
@@ -91,6 +106,15 @@
 
     <section aria-labelledby="account">
       <h2 id="account">Account</h2>
+      <div class="row">
+        <div class="text">
+          <span class="row-label">Artist and playlist details</span>
+          <span class="desc">Popular songs on artist pages and playlists you follow but don't own.</span>
+        </div>
+        <button class="outline" disabled={detailsConnected || connecting} onclick={connectDetails}>
+          {detailsConnected ? "Connected" : connecting ? "Waiting for the browser…" : "Connect"}
+        </button>
+      </div>
       <div class="row">
         <div class="text">
           <span class="row-label">Log out</span>

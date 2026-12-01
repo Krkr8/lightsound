@@ -18,11 +18,19 @@ export function startSdkSession(): () => void {
   });
   let cancelled = false;
   const unlisten = [
-    events.onEngineCommand((c) => { sdk.apply(c).catch(() => {}); }),
+    events.onEngineCommand((c) => {
+      // The bar follows a local volume change at once, even before the SDK has sent any state.
+      if (c.op === "volume" && c.value !== undefined) player.state = { ...player.state, volume: c.value };
+      sdk.apply(c).catch(() => {});
+    }),
     events.onDeviceRenamed((name) => { sdk.rename(name).catch(() => {}); }),
   ];
   api.getSettings()
-    .then((s) => { if (!cancelled) return sdk.start(s.device_name ?? APP_NAME, s.volume); })
+    .then((s) => {
+      if (cancelled) return;
+      player.state = { ...player.state, volume: s.volume };
+      return sdk.start(s.device_name ?? APP_NAME, s.volume);
+    })
     .catch(() => {});
   return () => {
     cancelled = true;

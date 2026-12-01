@@ -181,6 +181,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       const done = !onboarding && !loggedOut;
       return { hasClientId: done, streaming: done, streamingSaved: done, needsReconnect: done && needsReconnect, library: done };
     }
+    case "connect_playback": await sleep(1000); return null;
     case "connect_library": await sleep(2000); needsReconnect = false; return null;
     case "engine_status": return engineStatus;
     case "get_settings": return settings;
