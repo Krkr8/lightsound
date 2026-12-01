@@ -24,8 +24,6 @@
   onMount(() => {
     api.getSettings().then((s) => (ownName = s.device_name)).catch(() => {});
     load();
-    const t = setInterval(load, 10000);
-    return () => clearInterval(t);
   });
 
   async function pick(d: Device) {

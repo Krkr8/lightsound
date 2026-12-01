@@ -2,7 +2,7 @@
 // Fakes the Rust backend with made-up data so the UI can be worked on without a Spotify account.
 // Query flags: ?onboarding (first-run screens), ?offline (librespot-backed calls fail as when playback
 // isn't connected), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency),
-// ?engine=starting|error|nobrowser (player engine not ready), ?reconnect (library token predates the player),
+// ?engine=starting|error (player engine not ready), ?reconnect (library token predates the player),
 // ?noUpdate (already on the latest version), ?updateFails (the install step fails).
 import { installMockTransport } from "../lib/transport";
 import type {
@@ -19,14 +19,10 @@ let loggedOut = false;
 const engineStatus: EngineStatus = ({
   starting: { state: "starting" },
   error: { state: "error", message: "The player stopped. Restarting…" },
-  nobrowser: {
-    state: "no_browser",
-    message: "Playback needs Brave or Google Chrome with Widevine. Install one, open any video site once so it downloads Widevine (in Brave: Settings → Extensions → Widevine), then restart the app.",
-  },
 } as Record<string, EngineStatus>)[params.get("engine") ?? ""] ?? { state: "ready" };
 let settings: Settings = {
   client_id: "0123456789abcdef0123456789abcdef", bitrate: 320, normalisation: true, cache_size_mb: 1024,
-  close_to_tray: true, volume: 40000, engine: "browser", device_name: null,
+  close_to_tray: true, volume: 40000, device_name: null,
 };
 
 const art = (hue: number) =>
@@ -185,6 +181,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       const done = !onboarding && !loggedOut;
       return { hasClientId: done, streaming: done, streamingSaved: done, needsReconnect: done && needsReconnect, library: done };
     }
+    case "connect_playback": await sleep(1000); return null;
     case "connect_library": await sleep(2000); needsReconnect = false; return null;
     case "engine_status": return engineStatus;
     case "get_settings": return settings;
@@ -201,7 +198,6 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "update_settings":
       settings = {
         ...settings,
-        engine: (args.engine as Settings["engine"] | null) ?? settings.engine,
         close_to_tray: (args.closeToTray as boolean | null) ?? settings.close_to_tray,
       };
       return settings;

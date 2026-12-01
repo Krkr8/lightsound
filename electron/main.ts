@@ -1,4 +1,4 @@
-import { app, BrowserWindow, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -12,7 +12,9 @@ import { SettingsStore } from "./core/settings";
 import { TokenStore } from "./core/tokens";
 import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
 import { Budget } from "./core/budget";
+import { Poller } from "./core/poller";
 import { WebApi } from "./core/webapi";
+import { createTray, showWindow } from "./tray";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
@@ -46,6 +48,8 @@ async function initTokens(): Promise<void> {
   }
 }
 let win: BrowserWindow | null = null;
+let quitting = false;
+let tray: Tray | null = null;
 let closeServer = null as (() => Promise<void>) | null;
 
 /** http(s) goes to the system browser; everything else is dropped. */
@@ -68,9 +72,11 @@ const auth = new Auth(
   (kind) => (kind === "metadata" ? METADATA_CLIENT_ID : settings.get().client_id),
 );
 auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
-const api = new WebApi(auth, { budget: new Budget((e, p) => emit(e, p)) });
-const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null };
+const budget = new Budget((e, p) => emit(e, p));
+const api = new WebApi(auth, { budget });
+const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
 
+const poller = new Poller({ api, runtime, emit, budget });
 const ctx: Ctx = {
   emit,
   settings,
@@ -82,7 +88,9 @@ const ctx: Ctx = {
   tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
   runtime,
   lyrics: new LyricsClient({ version: app.getVersion() }),
-  poke: () => {}, // Task 13: wakes the poller
+  poke: () => poller.poke(),
+  burst: () => poller.burst(),
+  setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),
 };
@@ -107,6 +115,26 @@ function registerIpc(): void {
   ipcMain.handle("ls:fullscreen", (e, on) => {
     if (trusted(e.sender)) win?.setFullScreen(!!on);
   });
+}
+
+function trayIconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, "icons", "32x32.png") : join(app.getAppPath(), "build", "icons", "32x32.png");
+}
+
+function setupTray(): void {
+  if (tray) return;
+  try {
+    tray = createTray({
+      Tray,
+      Menu,
+      icon: trayIconPath(),
+      run: (command) => void dispatch(registry, ctx, command, {}).catch((e) => console.warn("tray command failed:", e)),
+      show: () => showWindow(win),
+      quit: () => app.quit(),
+    });
+  } catch (err) {
+    console.warn("tray unavailable:", (err as Error).message);
+  }
 }
 
 async function createWindow(): Promise<void> {
@@ -142,6 +170,17 @@ async function createWindow(): Promise<void> {
       preload: join(__dirname, "preload.cjs"),
     },
   });
+  win.on("show", () => poller.setVisible(true));
+  win.on("restore", () => poller.setVisible(true));
+  win.on("focus", () => poller.setVisible(true));
+  win.on("hide", () => poller.setVisible(false));
+  win.on("minimize", () => poller.setVisible(false));
+  win.on("close", (e) => {
+    if (!quitting && settings.get().close_to_tray && tray) {
+      e.preventDefault();
+      win?.hide();
+    }
+  });
   win.on("closed", () => {
     win = null;
   });
@@ -164,7 +203,9 @@ async function createWindow(): Promise<void> {
     });
   }
 
+  setupTray();
   await win.loadURL(url);
+  poller.start();
   emit("startup-done", null);
 }
 
@@ -172,13 +213,16 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
+    showWindow(win);
   });
+  // Hidden-to-tray is not "closed"; a real close (setting off, or quitting) ends the app.
   app.on("window-all-closed", () => app.quit());
+  app.on("before-quit", () => {
+    quitting = true;
+  });
   app.on("will-quit", () => {
+    tray?.destroy();
+    poller.stop();
     void closeServer?.();
   });
   registerIpc();

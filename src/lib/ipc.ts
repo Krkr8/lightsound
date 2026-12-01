@@ -95,7 +95,6 @@ export interface Settings {
   cache_size_mb: number;
   close_to_tray: boolean;
   volume: number;
-  engine: EngineName;
   /** Name in Spotify Connect; null = the default ("LightSound", or "LightSound on <host>"). */
   device_name: string | null;
 }
@@ -109,13 +108,11 @@ export interface AuthStatus {
 }
 
 // ---- Milestone 3 contract ----
-/** Hidden-browser player engine status (event "engine-status", command engine_status). */
+/** Status of the Spotify player in this window (event "engine-status", command engine_status). */
 export type EngineStatus =
   | { state: "starting" }
   | { state: "ready" }
-  | { state: "error"; message: string }
-  | { state: "no_browser"; message: string };
-export type EngineName = "browser" | "librespot";
+  | { state: "error"; message: string };
 
 // ---- In-app updates (backend/src/updater.rs) ----
 export type InstallKind = "rpm" | "deb" | "appimage" | "nsis" | "msi";
@@ -192,13 +189,19 @@ export const api = {
   playTracks: (uris: string[], startUri?: string) => invoke<void>("play_tracks", { uris, startUri: startUri ?? null }),
 
   // ---- Milestone 3 ----
-  /** null until the engine has been started (e.g. library not connected yet, or librespot engine). */
+  /** null until the player has registered with Spotify. */
   engineStatus: () => invoke<EngineStatus | null>("engine_status"),
-  /** Engine changes take effect after restarting the app. */
-  updateSettings: (patch: { engine?: EngineName; closeToTray?: boolean }) =>
-    invoke<Settings>("update_settings", { engine: patch.engine ?? null, closeToTray: patch.closeToTray ?? null }),
-  /** Renames this computer in Spotify Connect ("" = default). Restarts the hidden player. */
+  updateSettings: (patch: { closeToTray?: boolean }) =>
+    invoke<Settings>("update_settings", { closeToTray: patch.closeToTray ?? null }),
+  /** Renames this computer in Spotify Connect ("" = default). The player is recreated under the new name. */
   renameDevice: (name: string) => invoke<Settings>("rename_device", { name }),
+  /** The Spotify player in this window has registered as a Connect device. */
+  engineReady: (deviceId: string) => invoke<void>("engine_ready", { deviceId }),
+  /** Every SDK state change goes to the main process, which decides whether the bar shows it. */
+  reportState: (state: PlayerState) => invoke<void>("report_state", { state }),
+  engineGone: () => invoke<void>("engine_gone"),
+  /** Fresh Web API access token for the player SDK. */
+  accessToken: () => invoke<string>("access_token"),
   /** Forgets all logins on this computer; the app returns to setup. */
   logOut: () => invoke<void>("log_out"),
 
@@ -209,7 +212,16 @@ export const api = {
   installUpdate: () => invoke<void>("install_update"),
 };
 
+/** A transport command for the player in this window (from the main process). */
+export interface EngineCommand { op: "toggle" | "next" | "prev" | "seek" | "volume"; value?: number }
+
 export const events = {
+  onEngineCommand: (cb: (c: EngineCommand) => void): Promise<() => void> => listen<EngineCommand>("engine-command", cb),
+  onDeviceRenamed: (cb: (name: string) => void): Promise<() => void> =>
+    listen<{ name: string }>("device-renamed", (p) => cb(p.name)),
+  /** Spotify is limiting requests until `until` (ms epoch). */
+  onRateLimited: (cb: (until: number) => void): Promise<() => void> =>
+    listen<{ until: number }>("rate-limited", (p) => cb(p.until)),
   onPlayerState: (cb: (s: PlayerState) => void): Promise<() => void> =>
     listen<PlayerState>("player-state", cb),
   onAuthRevoked: (cb: () => void): Promise<() => void> => listen("auth-revoked", () => cb()),

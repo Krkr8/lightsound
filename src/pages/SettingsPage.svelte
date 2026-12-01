@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type EngineName, type Settings } from "../lib/ipc";
+  import { api, type Settings } from "../lib/ipc";
   import { APP_NAME } from "../lib/app";
-  import { engine } from "../lib/engine.svelte";
   import { notify } from "../lib/notify.svelte";
   import { ui } from "../lib/ui.svelte";
   import { isBusy, updateLabel, updater } from "../lib/updater.svelte";
@@ -11,22 +10,6 @@
   import { MAX_DEVICE_NAME } from "../lib/collections";
 
   let settings = $state<Settings | null>(null);
-
-  const engines: { value: EngineName; label: string; description: string }[] = [
-    {
-      value: "browser",
-      label: "Standard (recommended)",
-      description: "Plays through Spotify's official web player running invisibly in the background. Works with every Premium account.",
-    },
-    {
-      value: "librespot",
-      label: "Lightweight (older accounts only)",
-      description: "Uses less memory, but Spotify blocks it for accounts created after 2024.",
-    },
-  ];
-
-  /** The engine in use was read at startup; a different saved choice waits for a restart. */
-  const needsRestart = $derived(!!settings && !!engine.engine && settings.engine !== engine.engine);
 
   let version = $state("");
 
@@ -43,7 +26,7 @@
     renaming = true;
     try {
       settings = await api.renameDevice(name);
-      notify.show(settings.engine === "browser" ? "Renamed. The player is restarting under the new name." : "Renamed. Restart the app to use the new name.");
+      notify.show("Renamed. The player is restarting under the new name.");
     } catch (e) {
       notify.error(e);
       deviceDraft = savedName;
@@ -52,7 +35,22 @@
     }
   }
 
+  let detailsConnected = $state(false);
+  let connecting = $state(false);
+  async function connectDetails() {
+    connecting = true;
+    try {
+      await api.connectPlayback();
+      detailsConnected = (await api.authStatus()).streaming;
+    } catch (e) {
+      notify.error(e);
+    } finally {
+      connecting = false;
+    }
+  }
+
   onMount(() => {
+    api.authStatus().then((a) => (detailsConnected = a.streaming)).catch(() => {});
     api.getSettings().then((s) => (settings = s)).catch(notify.error);
     appVersion().then((v) => (version = v ?? "")).catch(() => {});
   });
@@ -60,11 +58,10 @@
   let queue: Promise<unknown> = Promise.resolve();
 
   /** Shows the change right away and saves in order; a failed save reloads what is really stored. */
-  function save(patch: { engine?: EngineName; closeToTray?: boolean }) {
+  function save(patch: { closeToTray?: boolean }) {
     if (!settings) return;
     settings = {
       ...settings,
-      engine: patch.engine ?? settings.engine,
       close_to_tray: patch.closeToTray ?? settings.close_to_tray,
     };
     queue = queue.then(() => api.updateSettings(patch)).catch(async (e) => {
@@ -82,24 +79,6 @@
   {:else}
     <section aria-labelledby="playback">
       <h2 id="playback">Playback</h2>
-      <fieldset>
-        <legend class="row-label">Playback engine</legend>
-        <p class="desc">How {APP_NAME} plays music on this computer.</p>
-        <div class="choices">
-          {#each engines as e (e.value)}
-            <label class="choice" class:checked={settings.engine === e.value}>
-              <input type="radio" name="engine" value={e.value} checked={settings.engine === e.value}
-                onchange={() => save({ engine: e.value })} />
-              <span class="text">
-                <span class="choice-label">{e.label}</span>
-                <span class="desc">{e.description}</span>
-              </span>
-            </label>
-          {/each}
-        </div>
-        {#if needsRestart}<p class="notice" role="status">Restart the app to switch engines.</p>{/if}
-      </fieldset>
-
       <div class="row">
         <div class="text">
           <label class="row-label" for="device-name">Device name</label>
@@ -127,6 +106,15 @@
 
     <section aria-labelledby="account">
       <h2 id="account">Account</h2>
+      <div class="row">
+        <div class="text">
+          <span class="row-label">Artist and playlist details</span>
+          <span class="desc">Popular songs on artist pages and playlists you follow but don't own.</span>
+        </div>
+        <button class="outline" disabled={detailsConnected || connecting} onclick={connectDetails}>
+          {detailsConnected ? "Connected" : connecting ? "Waiting for the browser…" : "Connect"}
+        </button>
+      </div>
       <div class="row">
         <div class="text">
           <span class="row-label">Log out</span>
@@ -195,30 +183,11 @@
   section { padding-bottom: 24px; }
   h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
   .loading { color: var(--text-2); }
-  fieldset { margin: 0 0 4px; padding: 0; border: 0; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 12px 0; }
   .text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .row-label { padding: 0; font-size: 14px; color: var(--text); }
   .desc { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
   .text .desc { margin: 0; }
-  .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-  .choice {
-    display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-radius: var(--radius);
-    background: var(--panel-2); cursor: pointer;
-  }
-  .choice:hover { background: var(--elevated); }
-  .choice.checked { box-shadow: inset 0 0 0 1px var(--hover); background: var(--elevated); }
-  .choice-label { font-size: 14px; font-weight: 600; }
-  input[type="radio"] {
-    flex: none; appearance: none; width: 16px; height: 16px; margin: 2px 0 0; border-radius: 50%;
-    border: 1px solid var(--text-3); background: none; cursor: pointer;
-  }
-  input[type="radio"]:hover { border-color: var(--text); }
-  input[type="radio"]:checked { border: 5px solid var(--accent); background: var(--text); }
-  .notice {
-    margin: 12px 0 0; padding: 10px 12px; border-radius: 6px; font-size: 13px;
-    background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text);
-  }
   .switch {
     flex: none; position: relative; width: 40px; height: 22px; border-radius: 11px;
     background: var(--text-3); transition: background-color 0.15s;

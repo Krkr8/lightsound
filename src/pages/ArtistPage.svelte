@@ -179,7 +179,7 @@
         <section>
           <h2 data-region="artist-section-title:text">Popular</h2>
           {#if topProblem === "offline"}
-            <p class="note">Connect playback to see popular songs.</p>
+            <p class="note">Connect artist and playlist details in <button class="retry" onclick={() => router.go({ name: "settings" })}>Settings</button> to see this.</p>
           {:else if topProblem}
             <p class="note">Couldn't load popular songs. <button class="retry" onclick={() => loadTop(id, generation)}>Try again</button></p>
           {:else if top === null}

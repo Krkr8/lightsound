@@ -1,0 +1,56 @@
+import { api, events } from "./ipc";
+import { APP_NAME } from "./app";
+import { engine } from "./engine.svelte";
+import { player } from "./player.svelte";
+import { SdkPlayer, loadSdk } from "./sdk";
+import type { PlayerState } from "./ipc";
+
+/** True when `next` only moves the playhead the way playing time already predicts. */
+export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boolean {
+  if (!prev || prev.playing !== next.playing) return false;
+  const { positionMs: _p, updatedAtMs: _u, ...a } = prev;
+  const { positionMs: _p2, updatedAtMs: _u2, ...b } = next;
+  if (JSON.stringify(a) !== JSON.stringify(b)) return false;
+  const expected = prev.positionMs + (prev.playing ? next.updatedAtMs - prev.updatedAtMs : 0);
+  return Math.abs(expected - next.positionMs) < 1500;
+}
+
+/** Starts Spotify's player in this window and wires it to the main process; returns a stop function. */
+export function startSdkSession(): () => void {
+  if (typeof window === "undefined" || !window.lightsound) return () => {};
+  let lastSent: PlayerState | null = null;
+  const sdk = new SdkPlayer({
+    load: loadSdk,
+    token: () => api.accessToken(),
+    ready: (id) => { api.engineReady(id).catch(() => {}); },
+    gone: () => { api.engineGone().catch(() => {}); },
+    state: (s) => {
+      if (isPositionOnly(lastSent, s)) return;
+      lastSent = s;
+      api.reportState(s).catch(() => {});
+    },
+    status: (s) => { engine.status = s; },
+    now: Date.now,
+  });
+  let cancelled = false;
+  const unlisten = [
+    events.onEngineCommand((c) => {
+      // The bar follows a local volume change at once, even before the SDK has sent any state.
+      if (c.op === "volume" && c.value !== undefined) player.state = { ...player.state, volume: c.value };
+      sdk.apply(c).catch(() => {});
+    }),
+    events.onDeviceRenamed((name) => { sdk.rename(name).catch(() => {}); }),
+  ];
+  api.getSettings()
+    .then((s) => {
+      if (cancelled) return;
+      player.state = { ...player.state, volume: s.volume };
+      return sdk.start(s.device_name ?? APP_NAME, s.volume);
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+    sdk.stop();
+    unlisten.forEach((p) => p.then((f) => f()).catch(() => {}));
+  };
+}

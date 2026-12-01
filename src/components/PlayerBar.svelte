@@ -22,7 +22,7 @@
 
   const onerror = notify.show;
   const s = $derived(player.state);
-  const blocked = $derived(controlsBlocked(engine.status, engine.engine, s.device));
+  const blocked = $derived(controlsBlocked(engine.status, s.device));
   const off = $derived(!s.trackUri || blocked);
   // A player that is down never looks like it is playing.
   const playing = $derived(s.playing && !blocked);
