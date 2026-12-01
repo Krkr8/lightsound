@@ -126,7 +126,11 @@ describe("SdkFrameSession", () => {
     const data = { lightsound: true, kind: "media-action", action: "play" };
     s.onMessage({ origin: "https://evil.example", source: frame, data });
     s.onMessage({ origin: SDK_ORIGIN, source: {} as Window, data });
-    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { ...data, action: "eval" } });
+    // A handler registered under an action outside the allow-list is still never run.
+    const stop = vi.fn();
+    s.setActionHandler("stop" as "play", stop);
+    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { ...data, action: "stop" } });
     expect(play).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
   });
 });

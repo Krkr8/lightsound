@@ -123,7 +123,7 @@ export class SdkFrameSession implements MediaSessionLike {
     if (!m || m.lightsound !== true) return;
     if (m.kind === "media-ready") this.#post();
     else if (m.kind === "media-action" && ACTIONS.includes(m.action as Action)) {
-      this.#handlers.get(m.action as Action)?.(typeof m.seekTime === "number" ? { seekTime: m.seekTime } : {});
+      this.#handlers.get(m.action as Action)?.(typeof m.seekTime === "number" && Number.isFinite(m.seekTime) ? { seekTime: m.seekTime } : {});
     }
   }
 

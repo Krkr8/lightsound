@@ -239,6 +239,13 @@ describe("rename_device", () => {
     expect(ctx.settings.get().device_name).toBeNull();
     expect(ctx.restart).not.toHaveBeenCalled();
   });
+  it("an unchanged name doesn't restart the app", async () => {
+    const { ctx, events } = fake();
+    await run(ctx, "rename_device", { name: "Desk" });
+    await run(ctx, "rename_device", { name: " Desk " });
+    expect(ctx.restart).toHaveBeenCalledTimes(1);
+    expect(events.filter(([e]) => e === "device-renamed")).toHaveLength(1);
+  });
 });
 
 describe("auth_status", () => {
@@ -319,6 +326,11 @@ describe("metadata fallbacks", () => {
     const page = (await run(ctx, "playlist_tracks", { id: "p", offset: 0 })) as { items: { name: string }[] };
     expect(page.items.map((t) => t.name)).toEqual(["From web"]);
     expect(ctx.meta.playlistTracks).not.toHaveBeenCalled();
+  });
+  it("an empty later page continues from the metadata service", async () => {
+    const { ctx } = fake({ tokens: meta, api: { playlistItems: webPage([]) } });
+    expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ items: [metaTrack], offset: 100 });
+    expect(ctx.meta.playlistTracks).toHaveBeenCalledWith("p", 100, 100);
   });
   it("an empty first page falls back to the metadata service", async () => {
     const { ctx } = fake({ tokens: meta, api: { playlistItems: webPage([]) } });

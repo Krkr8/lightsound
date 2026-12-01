@@ -36,6 +36,7 @@ export function mediaShim(appOrigin: string): string {
       ms.metadata = m.metadata ? new MediaMetadata(m.metadata) : null;
       ms.playbackState = m.playbackState;
       if (m.position) ms.setPositionState(m.position);
+      else ms.setPositionState();
     } catch (err) { /* invalid state; the next update fixes it */ }
     // Spotify's player may register its own handlers later; ours win.
     handlers();

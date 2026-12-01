@@ -185,6 +185,7 @@ export const registry: Record<string, Command> = {
   rename_device: async (a, ctx) => {
     const c = cleanDeviceName(str(a, "name"));
     if (!c.ok) throw new Error(c.error);
+    if (c.value === ctx.settings.get().device_name) return ctx.settings.get();
     const s = ctx.settings.update({ device_name: c.value });
     ctx.emit("device-renamed", { name: effectiveName(s.device_name) });
     ctx.restart();
@@ -291,7 +292,7 @@ export const registry: Record<string, Command> = {
       case "web":
         return tracks;
       case "metadata":
-        return ctx.meta.playlistTracks(id, 0, META_PAGE).catch(() => tracks);
+        return ctx.meta.playlistTracks(id, offset, META_PAGE).catch(() => tracks);
       case "need-playback":
         throw new Error(NOT_CONNECTED);
     }

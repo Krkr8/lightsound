@@ -52,7 +52,8 @@ const SIZE_PX = [300, 64, 640, 1280];
 
 function images(album: Message): Image[] {
   // Newer responses carry covers in cover_group (17); older ones in cover (9).
-  const list = album.message(17)?.messages(1) ?? album.messages(9);
+  const group = album.message(17)?.messages(1) ?? [];
+  const list = group.length ? group : album.messages(9);
   const out = list.flatMap((img) => {
     const id = img.bytes(1);
     if (!id) return [];
@@ -107,13 +108,16 @@ function topTrackGids(buf: Uint8Array): string[] {
 export type PlaylistSource = "web" | "metadata" | "need-playback";
 
 /**
- * Where a playlist page's tracks come from. An empty first Web API page may mean "not yours"
- * (Feb 2026 API), so the metadata service is asked; without the metadata sign-in we say so
- * instead of showing nothing.
+ * Where a playlist page's tracks come from. An empty Web API page may mean "not yours" (Feb 2026
+ * API), so the metadata service is asked, at any offset: its pages continue past 100, and the
+ * Web API's real end is never requested because its `next` is null there. Without the metadata
+ * sign-in an empty first page asks to connect; an empty later page is just the end. (0.x only
+ * asked on the first page, so followed playlists stopped after 100 songs.)
  */
 export function playlistSource(offset: number, webEmpty: boolean, hasMetadata: boolean): PlaylistSource {
-  if (!(offset === 0 && webEmpty)) return "web";
-  return hasMetadata ? "metadata" : "need-playback";
+  if (!webEmpty) return "web";
+  if (hasMetadata) return "metadata";
+  return offset === 0 ? "need-playback" : "web";
 }
 
 export interface MetadataOptions {
@@ -124,6 +128,8 @@ export interface MetadataOptions {
 
 export class MetadataClient {
   private readonly f: typeof fetch;
+  /** One forced refresh per rejected token, shared by all lookups that saw it rejected. */
+  #refresh: { rejected: string; next: Promise<string> } | null = null;
   constructor(private readonly opts: MetadataOptions) {
     this.f = opts.fetch ?? fetch;
   }
@@ -133,7 +139,8 @@ export class MetadataClient {
     for (let attempt = 0; ; attempt++) {
       const res = await this.f(`${SPCLIENT}${path}`, { headers: { Authorization: `Bearer ${token}` } });
       if (res.status === 401 && attempt === 0) {
-        token = await this.opts.token(true);
+        if (this.#refresh?.rejected !== token) this.#refresh = { rejected: token, next: this.opts.token(true) };
+        token = await this.#refresh.next;
         continue;
       }
       if (!res.ok) throw new MetadataError(res.status);
@@ -145,21 +152,29 @@ export class MetadataClient {
     return decodeTrack(await this.get(`/metadata/4/track/${idToGid(id)}`));
   }
 
-  /** Looks tracks up 8 at a time; failed lookups are skipped and the order is kept. */
+  /**
+   * Looks tracks up 8 at a time; failed lookups are skipped and the order is kept. A 401 that
+   * survives a refresh stops the whole batch: the token is being refused, not one track.
+   */
   private async tracksByGid(gids: string[]): Promise<Track[]> {
     const out: (Track | null)[] = new Array(gids.length).fill(null);
     let next = 0;
+    let refused: MetadataError | null = null;
     const worker = async () => {
       while (next < gids.length) {
         const i = next++;
         try {
           out[i] = decodeTrack(await this.get(`/metadata/4/track/${gids[i]}`));
-        } catch {
-          /* skipped, as in 0.x */
+        } catch (e) {
+          if (e instanceof MetadataError && e.status === 401) {
+            refused = e;
+            next = gids.length;
+          } /* otherwise skipped, as in 0.x */
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, gids.length) }, worker));
+    if (refused) throw refused;
     return out.filter((t): t is Track => t !== null);
   }
 

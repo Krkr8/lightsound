@@ -87,7 +87,9 @@ def mem_available_kb():
 def run_once(binary, extra_args, settle, samples, interval, ready_timeout, log_dir):
     log_path = os.path.join(log_dir, f"run-{int(time.time())}.log")
     with open(log_path, "w") as log:
-        proc = subprocess.Popen([binary, *extra_args], stdout=log, stderr=log, start_new_session=True)
+        # castLabs Electron breaks its sandbox when CHROME_DESKTOP is set (electron-releases#165).
+        env = {k: v for k, v in os.environ.items() if k != "CHROME_DESKTOP"}
+        proc = subprocess.Popen([binary, *extra_args], stdout=log, stderr=log, start_new_session=True, env=env)
     ready = False
     deadline = time.time() + ready_timeout
     while time.time() < deadline and proc.poll() is None:
