@@ -102,6 +102,16 @@ const ctx: Ctx = {
   setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),
+  restart: () => {
+    // Give the page a moment to disconnect its player and show the notice. The relaunched
+    // process inherits this environment, and Chromium has set CHROME_DESKTOP in it, which
+    // breaks the castLabs sandbox (castlabs/electron-releases#165): clear it first.
+    setTimeout(() => {
+      delete process.env.CHROME_DESKTOP;
+      app.relaunch();
+      app.quit();
+    }, 800);
+  },
   updater: new Updater({
     version: app.getVersion(),
     packaged: app.isPackaged,

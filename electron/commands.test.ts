@@ -60,6 +60,7 @@ function fake(
     signIn: vi.fn(async () => goodToken),
     login: { begin: () => new AbortController().signal, cancel: vi.fn() },
     updater: { check: vi.fn(async () => ({ available: false })), install: vi.fn(async () => {}) },
+    restart: vi.fn(),
   } as unknown as Ctx;
   return { ctx, events, calls, stored };
 }
@@ -230,11 +231,13 @@ describe("rename_device", () => {
     await run(ctx, "rename_device", { name: "" });
     expect(ctx.settings.get().device_name).toBeNull();
     expect(events.at(-1)).toEqual(["device-renamed", { name: "LightSound" }]);
+    expect(ctx.restart).toHaveBeenCalledTimes(2);
   });
   it("rejects bad names without saving", async () => {
     const { ctx } = fake();
     await expect(run(ctx, "rename_device", { name: "a\nb" })).rejects.toMatch(/line breaks/);
     expect(ctx.settings.get().device_name).toBeNull();
+    expect(ctx.restart).not.toHaveBeenCalled();
   });
 });
 

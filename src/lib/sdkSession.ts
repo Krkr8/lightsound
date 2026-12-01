@@ -17,10 +17,10 @@ export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boo
 
 /**
  * Starts Spotify's player in this window and wires it to the main process; returns a stop function.
- * `reload` restarts the page; a rename uses it because a second SDK player in the same page
- * registers under the new name but never becomes playable.
+ * On a rename the player disconnects; the main process then restarts the app (see `restart` in
+ * commands.ts).
  */
-export function startSdkSession(reload: () => void = () => location.reload()): () => void {
+export function startSdkSession(): () => void {
   if (typeof window === "undefined" || !window.lightsound) return () => {};
   let lastSent: PlayerState | null = null;
   const sdk = new SdkPlayer({
@@ -43,10 +43,7 @@ export function startSdkSession(reload: () => void = () => location.reload()): (
       if (c.op === "volume" && c.value !== undefined) player.state = { ...player.state, volume: c.value };
       sdk.apply(c).catch(() => {});
     }),
-    events.onDeviceRenamed(() => {
-      sdk.stop();
-      setTimeout(reload, 0);
-    }),
+    events.onDeviceRenamed(() => sdk.stop()),
   ];
   api.getSettings()
     .then((s) => {

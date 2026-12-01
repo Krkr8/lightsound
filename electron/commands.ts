@@ -58,6 +58,11 @@ export interface Ctx {
   signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel">): Promise<Token>;
   login: LoginGate;
   updater: Pick<Updater, "check" | "install">;
+  /**
+   * Restarts the whole app. A rename needs it: a second SDK player in the same page (or a page
+   * reload) registers under the new name but never becomes playable; a fresh start does.
+   */
+  restart(): void;
 }
 
 export type Command = (args: Record<string, unknown>, ctx: Ctx) => Promise<unknown>;
@@ -182,6 +187,7 @@ export const registry: Record<string, Command> = {
     if (!c.ok) throw new Error(c.error);
     const s = ctx.settings.update({ device_name: c.value });
     ctx.emit("device-renamed", { name: effectiveName(s.device_name) });
+    ctx.restart();
     return s;
   },
 

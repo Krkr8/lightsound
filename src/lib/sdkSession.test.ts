@@ -58,14 +58,11 @@ describe("startSdkSession rename", () => {
   beforeEach(() => { (globalThis as { window?: unknown }).window = { lightsound: {} }; h.stopped = 0; });
   afterEach(() => { delete (globalThis as { window?: unknown }).window; });
 
-  it("a rename stops the player and reloads the page so the SDK starts fresh", async () => {
-    const reload = vi.fn();
-    startSdkSession(reload);
+  it("a rename disconnects the player before the app restarts", async () => {
+    startSdkSession();
     await flush();
     h.renamedCb!("Kitchen");
     expect(h.stopped).toBe(1);
-    await flush();
-    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
