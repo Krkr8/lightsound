@@ -8,6 +8,8 @@
   import { router } from "./lib/router.svelte";
   import { isSetUp } from "./lib/auth";
   import { notify } from "./lib/notify.svelte";
+  import { startSdkSession } from "./lib/sdkSession";
+  import { rateLimitMessage } from "./lib/rateLimit";
   import { ui } from "./lib/ui.svelte";
   import ContextMenu from "./components/ContextMenu.svelte";
   import AddMenu from "./components/AddMenu.svelte";
@@ -38,6 +40,7 @@
   import LyricsPage from "./pages/LyricsPage.svelte";
 
   let status = $state<AuthStatus | null>(null);
+  let shownLimit = 0;
 
   const ready = $derived(status !== null && isSetUp(status));
   const showError = notify.show;
@@ -66,6 +69,9 @@
         showError("Lost the connection to Spotify. Reconnecting…");
         refreshStatus();
       }),
+      events.onRateLimited((until) => {
+        if (until !== shownLimit) { shownLimit = until; showError(rateLimitMessage(until)); }
+      }),
       events.onAuthRevoked(() => {
         showError("Your Spotify library access expired. Connect your library again.");
         refreshStatus();
@@ -93,6 +99,11 @@
 
   $effect(() => {
     if (ready) library.load();
+  });
+
+  // The Spotify player lives in this window while the app is set up (inside Electron only).
+  $effect(() => {
+    if (ready) return startSdkSession();
   });
 
   const w = $derived(ui.widths);

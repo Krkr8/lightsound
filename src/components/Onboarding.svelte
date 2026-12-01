@@ -11,6 +11,7 @@
   let busy = $state<null | "id" | "playback" | "library">(null);
   let error = $state<string | null>(null);
   let copied = $state(false);
+  let skipped = $state(false);
   let local = $state<AuthStatus>({ hasClientId: false, streaming: false, streamingSaved: false, needsReconnect: false, library: false });
 
   $effect(() => {
@@ -68,13 +69,16 @@
         </form>
       </li>
 
-      <li class:done={local.streaming}>
-        <h2>2. Connect playback</h2>
-        <p>Your browser opens Spotify's sign-in. This lets {APP_NAME} play music.</p>
+      <li class:done={local.streaming || skipped}>
+        <h2>2. Connect artist and playlist details (optional)</h2>
+        <p>Your browser opens Spotify's sign-in. This lets {APP_NAME} show artist top tracks and more playlist details. You can skip it.</p>
         <div class="row">
           <button class="btn" disabled={busy !== null || local.streaming} onclick={() => step("playback", api.connectPlayback)}>
-            {local.streaming ? "Playback connected" : busy === "playback" ? "Waiting for the browser…" : "Connect playback"}
+            {local.streaming ? "Connected" : busy === "playback" ? "Waiting for the browser…" : "Connect"}
           </button>
+          {#if !local.streaming && busy !== "playback"}
+            <button class="link" disabled={busy !== null} onclick={() => (skipped = true)}>{skipped ? "Skipped" : "Skip"}</button>
+          {/if}
           {#if busy === "playback"}<button class="link" onclick={() => api.cancelLogin()}>Cancel</button>{/if}
         </div>
       </li>

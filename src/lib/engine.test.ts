@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EngineStatus, Settings } from "./ipc";
+import type { EngineStatus } from "./ipc";
 
 const listeners: ((s: EngineStatus) => void)[] = [];
 const mocks = vi.hoisted(() => ({
   api: {
     engineStatus: vi.fn(async (): Promise<EngineStatus | null> => ({ state: "starting" })),
-    getSettings: vi.fn(async () => ({ engine: "browser" }) as Settings),
   },
   unlisten: vi.fn(),
 }));
@@ -22,7 +21,6 @@ vi.mock("./ipc", () => ({
 import { EngineStore, controlsBlocked, engineMessage } from "./engine.svelte";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const NO_BROWSER = "Playback needs Brave or Google Chrome with Widevine. Install one, then restart the app.";
 
 describe("engineMessage", () => {
   it("says nothing when the player is ready or its status is unknown", () => {
@@ -34,11 +32,10 @@ describe("engineMessage", () => {
     expect(engineMessage({ state: "starting" }, false)).toBe("Starting the player…");
   });
 
-  it("passes error and missing-browser messages through", () => {
+  it("passes error messages through", () => {
     expect(engineMessage({ state: "error", message: "The player stopped. Restarting…" }, false)).toBe(
       "The player stopped. Restarting…",
     );
-    expect(engineMessage({ state: "no_browser", message: NO_BROWSER }, false)).toBe(NO_BROWSER);
   });
 
   it("asks to reconnect the library when the token predates the player", () => {
@@ -51,30 +48,20 @@ describe("engineMessage", () => {
   it("does not nag about reconnecting once the player is ready", () => {
     expect(engineMessage({ state: "ready" }, true)).toBeNull();
   });
-
-  it("keeps the missing-browser hint even when a reconnect is also needed", () => {
-    expect(engineMessage({ state: "no_browser", message: NO_BROWSER }, true)).toBe(NO_BROWSER);
-  });
 });
 
 describe("controlsBlocked", () => {
-  it("blocks play controls only while the browser engine is not ready", () => {
-    expect(controlsBlocked({ state: "starting" }, "browser")).toBe(true);
-    expect(controlsBlocked({ state: "error", message: "x" }, "browser")).toBe(true);
-    expect(controlsBlocked({ state: "no_browser", message: "x" }, "browser")).toBe(true);
-    expect(controlsBlocked({ state: "ready" }, "browser")).toBe(false);
-    expect(controlsBlocked(null, "browser")).toBe(false);
+  it("blocks play controls only while this computer's player is not ready", () => {
+    expect(controlsBlocked({ state: "starting" })).toBe(true);
+    expect(controlsBlocked({ state: "error", message: "x" })).toBe(true);
+    expect(controlsBlocked({ state: "ready" })).toBe(false);
+    expect(controlsBlocked(null)).toBe(false);
   });
 
   it("never blocks while another device is playing, so its playback stays controllable", () => {
-    expect(controlsBlocked({ state: "no_browser", message: "x" }, "browser", "Pixel 7")).toBe(false);
-    expect(controlsBlocked({ state: "starting" }, "browser", "Kitchen speaker")).toBe(false);
-    expect(controlsBlocked({ state: "starting" }, "browser", null)).toBe(true);
-  });
-
-  it("never blocks the lightweight engine or an unknown engine choice", () => {
-    expect(controlsBlocked({ state: "starting" }, "librespot")).toBe(false);
-    expect(controlsBlocked({ state: "no_browser", message: "x" }, null)).toBe(false);
+    expect(controlsBlocked({ state: "error", message: "x" }, "Pixel 7")).toBe(false);
+    expect(controlsBlocked({ state: "starting" }, "Kitchen speaker")).toBe(false);
+    expect(controlsBlocked({ state: "starting" }, null)).toBe(true);
   });
 });
 
@@ -84,12 +71,11 @@ describe("EngineStore", () => {
     listeners.length = 0;
   });
 
-  it("loads the current status and engine choice, then follows status events", async () => {
+  it("loads the current status, then follows status events", async () => {
     const store = new EngineStore();
     const stop = store.init();
     await flush();
     expect(store.status).toEqual({ state: "starting" });
-    expect(store.engine).toBe("browser");
 
     listeners[0]({ state: "ready" });
     expect(store.status).toEqual({ state: "ready" });
@@ -113,11 +99,9 @@ describe("EngineStore", () => {
 
   it("keeps working when the status can't be read", async () => {
     mocks.api.engineStatus.mockRejectedValueOnce("boom");
-    mocks.api.getSettings.mockRejectedValueOnce("boom");
     const store = new EngineStore();
     store.init();
     await flush();
     expect(store.status).toBeNull();
-    expect(store.engine).toBeNull();
   });
 });
