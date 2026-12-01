@@ -31,6 +31,8 @@ export interface Runtime {
   remoteActive: boolean;
   /** Last state shown in the player bar. */
   lastState: PlayerState | null;
+  /** Latest state from this computer's SDK player, kept while a remote device owns the bar. */
+  localState: PlayerState | null;
 }
 
 export interface Ctx {
@@ -44,6 +46,10 @@ export interface Ctx {
   lyrics: Pick<LyricsClient, "get">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
+  /** Polls every 5 s for a minute (Devices panel opened, playback transferred). */
+  burst(): void;
+  /** Tells the poller whether this computer is playing. */
+  setLocalPlaying(v: boolean): void;
   /** Browser sign-in; main supplies how to open the browser. */
   signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel">): Promise<Token>;
   login: LoginGate;
@@ -151,6 +157,7 @@ export const registry: Record<string, Command> = {
     ctx.runtime.engineDeviceId = null;
     ctx.runtime.remoteActive = false;
     ctx.runtime.lastState = null;
+    ctx.runtime.localState = null;
     ctx.settings.update({ client_id: null });
   },
   update_settings: async (a, ctx) => {
@@ -176,6 +183,17 @@ export const registry: Record<string, Command> = {
   engine_gone: async (_a, ctx) => {
     ctx.runtime.engineDeviceId = null;
   },
+  /** The SDK player's state; shown in the bar only while no other device is playing. */
+  report_state: async (a, ctx) => {
+    const s = a.state as PlayerState | null;
+    if (!s || typeof s !== "object" || typeof s.playing !== "boolean" || typeof s.volume !== "number" || typeof s.positionMs !== "number") throw bad("state");
+    ctx.runtime.localState = s;
+    ctx.setLocalPlaying(s.playing);
+    if (!ctx.runtime.remoteActive) {
+      ctx.runtime.lastState = s;
+      ctx.emit("player-state", s);
+    }
+  },
   engine_status: async (_a, ctx) => (ctx.runtime.engineDeviceId ? { state: "ready" } : null),
   access_token: async (_a, ctx) => ctx.auth.accessToken("webapi"),
 
@@ -196,6 +214,7 @@ export const registry: Record<string, Command> = {
     const t = target(ctx);
     if (t.local) ctx.emit("engine-command", { op: "volume", value: volume });
     else await ctx.api.volumeOn(null, volumePercent(volume));
+    if (ctx.runtime.localState && t.local) ctx.runtime.localState = { ...ctx.runtime.localState, volume };
     if (ctx.runtime.lastState) {
       ctx.runtime.lastState = { ...ctx.runtime.lastState, volume };
       ctx.emit("player-state", ctx.runtime.lastState);
@@ -220,8 +239,14 @@ export const registry: Record<string, Command> = {
   },
   queue: async (a, ctx) => ctx.api.queue(auto(a)),
   add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),
-  devices: async (_a, ctx) => ctx.api.devices(),
-  transfer_playback: async (a, ctx) => ctx.api.transferPlayback(str(a, "deviceId"), bool(a, "play")),
+  devices: async (_a, ctx) => {
+    ctx.burst();
+    return ctx.api.devices();
+  },
+  transfer_playback: async (a, ctx) => {
+    await ctx.api.transferPlayback(str(a, "deviceId"), bool(a, "play"));
+    ctx.burst();
+  },
 
   // ---- Library and catalogue ----
   me: async (_a, ctx) => ctx.api.me(),

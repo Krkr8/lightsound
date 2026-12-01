@@ -12,6 +12,7 @@ import { SettingsStore } from "./core/settings";
 import { TokenStore } from "./core/tokens";
 import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
 import { Budget } from "./core/budget";
+import { Poller } from "./core/poller";
 import { WebApi } from "./core/webapi";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
@@ -68,9 +69,11 @@ const auth = new Auth(
   (kind) => (kind === "metadata" ? METADATA_CLIENT_ID : settings.get().client_id),
 );
 auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
-const api = new WebApi(auth, { budget: new Budget((e, p) => emit(e, p)) });
-const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null };
+const budget = new Budget((e, p) => emit(e, p));
+const api = new WebApi(auth, { budget });
+const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
 
+const poller = new Poller({ api, runtime, emit, budget });
 const ctx: Ctx = {
   emit,
   settings,
@@ -82,7 +85,9 @@ const ctx: Ctx = {
   tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
   runtime,
   lyrics: new LyricsClient({ version: app.getVersion() }),
-  poke: () => {}, // Task 13: wakes the poller
+  poke: () => poller.poke(),
+  burst: () => poller.burst(),
+  setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),
 };
@@ -142,6 +147,11 @@ async function createWindow(): Promise<void> {
       preload: join(__dirname, "preload.cjs"),
     },
   });
+  win.on("show", () => poller.setVisible(true));
+  win.on("restore", () => poller.setVisible(true));
+  win.on("focus", () => poller.setVisible(true));
+  win.on("hide", () => poller.setVisible(false));
+  win.on("minimize", () => poller.setVisible(false));
   win.on("closed", () => {
     win = null;
   });
@@ -165,6 +175,7 @@ async function createWindow(): Promise<void> {
   }
 
   await win.loadURL(url);
+  poller.start();
   emit("startup-done", null);
 }
 
@@ -179,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on("window-all-closed", () => app.quit());
   app.on("will-quit", () => {
+    poller.stop();
     void closeServer?.();
   });
   registerIpc();

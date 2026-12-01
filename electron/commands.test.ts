@@ -41,12 +41,42 @@ function fake(over: { engine?: string | null; remote?: boolean; playing?: boolea
     },
     lyrics: { get: vi.fn(async () => ({ synced: null, plain: "la", instrumental: false })) },
     poke: vi.fn(),
+    burst: vi.fn(),
+    setLocalPlaying: vi.fn(),
     signIn: vi.fn(async () => goodToken),
     login: { begin: () => new AbortController().signal, cancel: vi.fn() },
   } as unknown as Ctx;
   return { ctx, events, calls, stored };
 }
 const run = (c: Ctx, name: string, args: Record<string, unknown> = {}) => dispatch(registry, c, name, args);
+
+describe("report_state and the single player-bar writer", () => {
+  const st = (o: object = {}) => ({ playing: true, volume: 7, positionMs: 0, title: "T", ...o });
+  it("local SDK state is not emitted while a remote device is active", async () => {
+    const { ctx, events } = fake({ remote: true });
+    await run(ctx, "report_state", { state: st() });
+    expect(events).toEqual([]);
+    expect(ctx.runtime.localState).toMatchObject({ title: "T" });
+    expect(ctx.setLocalPlaying).toHaveBeenCalledWith(true);
+  });
+  it("local SDK state is emitted and remembered when no remote is active", async () => {
+    const { ctx, events } = fake();
+    await run(ctx, "report_state", { state: st() });
+    expect(events).toEqual([["player-state", expect.objectContaining({ title: "T" })]]);
+    expect(ctx.runtime.lastState).toMatchObject({ title: "T" });
+  });
+  it("rejects a malformed state", async () => {
+    const { ctx } = fake();
+    await expect(run(ctx, "report_state", { state: { playing: "yes" } })).rejects.toThrow();
+  });
+  it("devices and transfer_playback trigger a burst", async () => {
+    const { ctx } = fake();
+    await run(ctx, "devices");
+    expect(ctx.burst).toHaveBeenCalledTimes(1);
+    await run(ctx, "transfer_playback", { deviceId: "x", play: true });
+    expect(ctx.burst).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("registry", () => {
   it("every api command in ipc.ts has a registry entry", () => {

@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({
 vi.mock("./ipc", () => ({
   api: {
     getSettings: async () => ({ device_name: null, volume: 12345 }),
-    accessToken: async () => "t", engineReady: async () => {}, engineGone: async () => {},
+    accessToken: async () => "t", reportState: async () => {}, engineReady: async () => {}, engineGone: async () => {},
   },
   events: {
     onEngineCommand: async (cb: (c: EngineCommand) => void) => { h.commandCb = cb; return () => {}; },
@@ -51,4 +51,14 @@ describe("startSdkSession volume", () => {
     expect(player.state.volume).toBe(40000);
     stop();
   });
+});
+
+import { isPositionOnly } from "./sdkSession";
+describe("isPositionOnly", () => {
+  const s = (o = {}) => ({ trackUri: "a", title: "t", artists: [], album: null, albumUri: null, coverUrl: null, playing: true,
+    positionMs: 1000, durationMs: 9, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 10_000, device: null, ...o });
+  it("skips a tick that matches elapsed time", () => expect(isPositionOnly(s(), s({ positionMs: 3000, updatedAtMs: 12_000 }))).toBe(true));
+  it("sends a seek", () => expect(isPositionOnly(s(), s({ positionMs: 9000, updatedAtMs: 12_000 }))).toBe(false));
+  it("sends a pause", () => expect(isPositionOnly(s(), s({ playing: false }))).toBe(false));
+  it("sends a first state", () => expect(isPositionOnly(null, s())).toBe(false));
 });

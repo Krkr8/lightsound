@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Poller, nextPollDelay } from "./poller";
+import type { PlayerState } from "./models";
+import type { Runtime } from "../commands";
+
+const base = { visible: true, localPlaying: false, burstUntil: 0, blockedUntil: null, now: 1000 };
+
+describe("nextPollDelay", () => {
+  it("45 s when visible and idle", () => expect(nextPollDelay(base)).toBe(45_000));
+  it("60 s while this computer plays", () => expect(nextPollDelay({ ...base, localPlaying: true })).toBe(60_000));
+  it("60 s while playing even when hidden", () => expect(nextPollDelay({ ...base, visible: false, localPlaying: true })).toBe(60_000));
+  it("5 s during a burst", () => expect(nextPollDelay({ ...base, burstUntil: 1000 + 60_000, localPlaying: true })).toBe(5_000));
+  it("a burst that has ended no longer counts", () => expect(nextPollDelay({ ...base, burstUntil: 1000 })).toBe(45_000));
+  it("paused when hidden and idle", () => expect(nextPollDelay({ ...base, visible: false })).toBeNull());
+  it("waits until blockedUntil when rate-limited", () => expect(nextPollDelay({ ...base, blockedUntil: 1000 + 600_000 })).toBe(600_000));
+  it("stays paused when hidden, idle and rate-limited", () =>
+    expect(nextPollDelay({ ...base, visible: false, blockedUntil: 99_999 })).toBeNull());
+});
+
+const blank = (o: Partial<PlayerState> = {}): PlayerState => ({
+  trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
+  positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, ...o,
+});
+const cp = (id: string, active = true) => ({
+  device: { id, name: "Phone", type: "smartphone", is_active: active, volume_percent: 50 },
+  is_playing: true, progress_ms: 5, shuffle_state: false, repeat_state: "off", item: null,
+});
+
+function setup(blocked: () => number | null = () => null) {
+  const rt: Runtime = { engineDeviceId: "me", remoteActive: false, lastState: null, localState: null };
+  const events: [string, unknown][] = [];
+  const current = vi.fn(async (_o?: unknown): Promise<ReturnType<typeof cp> | null> => null);
+  const p = new Poller({
+    api: { currentPlayback: current as never },
+    runtime: rt,
+    emit: (e, s) => void events.push([e, s]),
+    budget: { get blockedUntil() { return blocked(); } },
+  });
+  return { p, rt, events, current };
+}
+
+describe("Poller", () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
+  afterEach(() => vi.useRealTimers());
+
+  it("polls every 45 s when visible and idle, as automatic calls", async () => {
+    const { p, current } = setup();
+    p.start();
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(current).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(current).toHaveBeenCalledWith({ automatic: true });
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(current).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+
+  it("does not poll while hidden and idle, and resumes when shown", async () => {
+    const { p, current } = setup();
+    p.setVisible(false);
+    p.start();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(current).not.toHaveBeenCalled();
+    p.setVisible(true);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    p.stop();
+  });
+
+  it("burst polls every 5 s for 60 s", async () => {
+    const { p, current } = setup();
+    p.start();
+    p.burst();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(current).toHaveBeenCalledTimes(12);
+    p.stop();
+  });
+
+  it("poller pauses while rate-limited", async () => {
+    let until: number | null = 1_000_000 + 300_000;
+    const { p, current } = setup(() => until);
+    p.start();
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(current).not.toHaveBeenCalled();
+    until = null;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    p.stop();
+  });
+
+  it("remote device state replaces local state, and local returns when remote stops", async () => {
+    const { p, rt, events, current } = setup();
+    rt.localState = blank({ title: "Mine", volume: 100 });
+    rt.lastState = rt.localState;
+    p.burst();
+    p.start();
+    current.mockResolvedValueOnce(cp("phone"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(rt.remoteActive).toBe(true);
+    expect((events.at(-1)![1] as PlayerState).device).toBe("Phone");
+    current.mockResolvedValueOnce(null);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(rt.remoteActive).toBe(false);
+    expect(events.at(-1)).toEqual(["player-state", rt.localState]);
+    p.stop();
+  });
+
+  it("this computer's own device is not remote", async () => {
+    const { p, rt, events, current } = setup();
+    p.burst();
+    p.start();
+    current.mockResolvedValue(cp("me"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(rt.remoteActive).toBe(false);
+    expect(events).toEqual([]);
+    p.stop();
+  });
+
+  it("a failed poll is ignored", async () => {
+    const { p, current } = setup();
+    p.burst();
+    p.start();
+    current.mockRejectedValue(new Error("x"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(current).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+});

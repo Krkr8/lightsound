@@ -3,16 +3,32 @@ import { APP_NAME } from "./app";
 import { engine } from "./engine.svelte";
 import { player } from "./player.svelte";
 import { SdkPlayer, loadSdk } from "./sdk";
+import type { PlayerState } from "./ipc";
+
+/** True when `next` only moves the playhead the way playing time already predicts. */
+export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boolean {
+  if (!prev || prev.playing !== next.playing) return false;
+  const { positionMs: _p, updatedAtMs: _u, ...a } = prev;
+  const { positionMs: _p2, updatedAtMs: _u2, ...b } = next;
+  if (JSON.stringify(a) !== JSON.stringify(b)) return false;
+  const expected = prev.positionMs + (prev.playing ? next.updatedAtMs - prev.updatedAtMs : 0);
+  return Math.abs(expected - next.positionMs) < 1500;
+}
 
 /** Starts Spotify's player in this window and wires it to the main process; returns a stop function. */
 export function startSdkSession(): () => void {
   if (typeof window === "undefined" || !window.lightsound) return () => {};
+  let lastSent: PlayerState | null = null;
   const sdk = new SdkPlayer({
     load: loadSdk,
     token: () => api.accessToken(),
     ready: (id) => { api.engineReady(id).catch(() => {}); },
     gone: () => { api.engineGone().catch(() => {}); },
-    state: (s) => { player.state = s; },
+    state: (s) => {
+      if (isPositionOnly(lastSent, s)) return;
+      lastSent = s;
+      api.reportState(s).catch(() => {});
+    },
     status: (s) => { engine.status = s; },
     now: Date.now,
   });

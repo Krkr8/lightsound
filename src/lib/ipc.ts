@@ -197,6 +197,8 @@ export const api = {
   renameDevice: (name: string) => invoke<Settings>("rename_device", { name }),
   /** The Spotify player in this window has registered as a Connect device. */
   engineReady: (deviceId: string) => invoke<void>("engine_ready", { deviceId }),
+  /** Every SDK state change goes to the main process, which decides whether the bar shows it. */
+  reportState: (state: PlayerState) => invoke<void>("report_state", { state }),
   engineGone: () => invoke<void>("engine_gone"),
   /** Fresh Web API access token for the player SDK. */
   accessToken: () => invoke<string>("access_token"),
