@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 import { installMediaSession, metadataFor, type MediaSessionLike } from "./mediaSession";
 import { emptyState } from "./player.svelte";
 import type { PlayerState } from "./ipc";
@@ -81,4 +81,56 @@ test("position advances while playing and stays put while paused", () => {
   const stale = { ...track, positionMs: 5000, updatedAtMs: 1000 };
   expect(run({ ...stale, playing: true })).toHaveBeenLastCalledWith({ duration: 200, position: 8, playbackRate: 1 });
   expect(run({ ...stale, playing: false })).toHaveBeenLastCalledWith({ duration: 200, position: 5, playbackRate: 1 });
+});
+
+import { SdkFrameSession, SDK_ORIGIN, plainMetadata } from "./mediaSession";
+describe("SdkFrameSession", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const setup = () => {
+    const posted: { msg: any; origin: string }[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const frame = { postMessage: (msg: unknown, origin: string) => posted.push({ msg, origin }) } as unknown as Window;
+    return { posted, frame, s: new SdkFrameSession(() => frame) };
+  };
+  const meta = { title: "Creep", artist: "Radiohead", album: "Pablo Honey", artwork: [{ src: "https://i.scdn.co/image/x" }] };
+
+  it("sends one batched state to the SDK frame only", async () => {
+    const { s, posted } = setup();
+    s.metadata = plainMetadata(meta);
+    s.playbackState = "playing";
+    s.setPositionState({ duration: 200, position: 10, playbackRate: 1 });
+    await tick();
+    expect(posted).toEqual([{
+      origin: SDK_ORIGIN,
+      msg: { lightsound: true, kind: "media-state", metadata: meta, playbackState: "playing", position: { duration: 200, position: 10, playbackRate: 1 } },
+    }]);
+  });
+
+  it("re-sends the state when the frame (re)loads, and runs its buttons", async () => {
+    const { s, posted, frame } = setup();
+    const next = vi.fn();
+    const seek = vi.fn();
+    s.setActionHandler("nexttrack", next);
+    s.setActionHandler("seekto", seek);
+    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { lightsound: true, kind: "media-ready" } });
+    expect(posted).toHaveLength(1);
+    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { lightsound: true, kind: "media-action", action: "nexttrack" } });
+    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { lightsound: true, kind: "media-action", action: "seekto", seekTime: 42 } });
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(seek).toHaveBeenCalledWith({ seekTime: 42 });
+  });
+
+  it("ignores messages from other origins, other windows and unknown actions", () => {
+    const { s, frame } = setup();
+    const play = vi.fn();
+    s.setActionHandler("play", play);
+    const data = { lightsound: true, kind: "media-action", action: "play" };
+    s.onMessage({ origin: "https://evil.example", source: frame, data });
+    s.onMessage({ origin: SDK_ORIGIN, source: {} as Window, data });
+    // A handler registered under an action outside the allow-list is still never run.
+    const stop = vi.fn();
+    s.setActionHandler("stop" as "play", stop);
+    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { ...data, action: "stop" } });
+    expect(play).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
 });

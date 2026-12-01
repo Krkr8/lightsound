@@ -52,25 +52,6 @@ describe("SdkPlayer", () => {
     expect(log.gone).toBe(1);
   });
 
-  it("rename recreates the player with the new name and keeps volume", async () => {
-    const { sdk, log } = make();
-    await sdk.start("LightSound", 20000);
-    FakePlayer.all[0].fire("ready", { device_id: "dev1" });
-    sdk.setSliderVolume(50000);
-    await sdk.rename("Kitchen");
-    const [old, fresh] = FakePlayer.all;
-    expect(old.calls).toContainEqual(["disconnect"]);
-    expect(FakePlayer.all).toHaveLength(2);
-    expect(fresh.opts.name).toBe("Kitchen");
-    expect(fresh.opts.volume).toBe(sliderGain(50000));
-    expect(log.gone).toBe(1);
-    // Events from the old player no longer count.
-    old.fire("ready", { device_id: "stale" });
-    expect(log.ready).toEqual(["dev1"]);
-    fresh.fire("ready", { device_id: "dev2" });
-    expect(log.ready).toEqual(["dev1", "dev2"]);
-  });
-
   it("apply maps engine commands to SDK calls", async () => {
     const { sdk } = make();
     await sdk.start("LightSound", 0);
@@ -117,8 +98,6 @@ describe("SdkPlayer", () => {
     sdk.stop();
     expect(FakePlayer.all[0].calls).toContainEqual(["disconnect"]);
     expect(log.gone).toBe(1);
-    await sdk.rename("again");
-    expect(FakePlayer.all).toHaveLength(1);
   });
 
   it("hands the SDK a fresh token on request", async () => {

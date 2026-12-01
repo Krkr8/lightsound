@@ -15,7 +15,11 @@ export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boo
   return Math.abs(expected - next.positionMs) < 1500;
 }
 
-/** Starts Spotify's player in this window and wires it to the main process; returns a stop function. */
+/**
+ * Starts Spotify's player in this window and wires it to the main process; returns a stop function.
+ * On a rename the player disconnects; the main process then restarts the app (see `restart` in
+ * commands.ts).
+ */
 export function startSdkSession(): () => void {
   if (typeof window === "undefined" || !window.lightsound) return () => {};
   let lastSent: PlayerState | null = null;
@@ -39,7 +43,7 @@ export function startSdkSession(): () => void {
       if (c.op === "volume" && c.value !== undefined) player.state = { ...player.state, volume: c.value };
       sdk.apply(c).catch(() => {});
     }),
-    events.onDeviceRenamed((name) => { sdk.rename(name).catch(() => {}); }),
+    events.onDeviceRenamed(() => sdk.stop()),
   ];
   api.getSettings()
     .then((s) => {

@@ -21,8 +21,7 @@ packages, and in-app updates.
 
 **Spec:** `docs/superpowers/specs/2026-12-01-electron-rewrite-design.md` (read it first).
 
-**Behavioural source:** LightSound 0.x, private repo `Krkr8/lightsound-legacy`, checked out at
-**branch `m7-volume-icon`**. "Port X" means: same
+**Behavioural source:** LightSound 0.x, private repo `Krkr8/lightsound-legacy`, a local checkout, **branch `m7-volume-icon`**. "Port X" means: same
 behaviour and the same user-facing text, and its Rust/TS tests become vitest tests.
 
 ## Global Constraints
@@ -79,8 +78,10 @@ behaviour and the same user-facing text, and its Rust/TS tests become vitest tes
 4. **Token expires while idle for hours:** the SDK's `getOAuthToken` gets a refreshed token, and
    a refresh failure with `invalid_grant` shows the reconnect banner. Task 7 test
    `refresh failure revokes once`.
-5. **Rename while playing:** the player is recreated under the new name, and playback can resume
-   on it. Task 12 test `rename recreates the player with the new name and keeps volume`.
+5. **Rename while playing:** LightSound restarts under the new name (a second SDK player in the
+   same page, or a page reload, registers the name but never becomes playable), the restarted
+   process keeps the sandbox, and the volume comes back from settings. Tests: `rename_device`
+   tests in `electron/commands.test.ts` and `player bar starts at the saved volume`.
 
 ---
 
@@ -470,7 +471,7 @@ behaviour and the same user-facing text, and its Rust/TS tests become vitest tes
 - [ ] **Step 1:** Failing tests:
   - Ported `sdk_state_to_player_state` and `slider_gain` tests.
   - `rename recreates the player with the new name and keeps volume`, using a fake
-    `Spotify.Player`.
+    `Spotify.Player`. (Superseded in Task 17: a rename restarts the app; see Review Focus 5.)
   - `apply maps engine commands to SDK calls`.
 - [ ] **Step 2:** Implement. Tests pass; commit `feat(player): Spotify SDK in the window`.
 

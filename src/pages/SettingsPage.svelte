@@ -26,7 +26,7 @@
     renaming = true;
     try {
       settings = await api.renameDevice(name);
-      notify.show("Renamed. The player is restarting under the new name.");
+      notify.show("Renamed. LightSound is restarting under the new name.");
     } catch (e) {
       notify.error(e);
       deviceDraft = savedName;

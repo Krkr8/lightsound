@@ -1,0 +1,181 @@
+# How LightSound works
+
+LightSound is an [Electron](https://www.electronjs.org) app, built on the
+[castLabs](https://github.com/castlabs/electron-releases) release (45.2.1, Chromium 156), which
+ships Widevine. The interface is a [Svelte 5](https://svelte.dev) web app. Spotify's Web Playback
+SDK runs in the same page, so one Chromium shows the interface and plays the music. The main
+process, written in TypeScript, does everything else: sign-in, talking to Spotify, polling,
+media keys, the tray icon and updates.
+
+```
+┌─ Main process (Node, electron/) ─────────┐        ┌─ Renderer (one sandboxed page) ─────┐
+│ auth, tokens, Web API client, lyrics,    │ ◀────▶ │ Svelte interface (src/)             │
+│ poller, settings, tray, updater          │ bridge │ Web Playback SDK (src/lib/sdk.ts)   │
+│ static server on 127.0.0.1:<random port> │        │ Media Session (media keys, MPRIS)   │
+└───────┬───────────────┬──────────────┬───┘        └───────────────┬─────────────────────┘
+        │ HTTPS         │ HTTPS        │ HTTPS                      │ HTTPS, websocket
+        ▼               ▼              ▼                            ▼
+ Spotify Web API     LRCLIB      GitHub Releases          Spotify (SDK script, audio)
+```
+
+## The two halves
+
+- **Interface (`src/`).** Pages, the player bar, the side panels and dialogs. It never talks to
+  the Web API directly: every action is a command (`src/lib/ipc.ts` lists them all), and the
+  main process pushes updates back as events. In a plain browser, `preview.html` swaps the
+  transport for made-up data.
+- **Main process (`electron/`).** `main.ts` wires everything up at startup. `commands.ts` holds
+  the command registry, `bridge.ts` dispatches calls to it, and `preload.ts` exposes
+  `window.lightsound.invoke` and `.listen` to the page, and nothing else.
+
+| Module | Job |
+|---|---|
+| `core/webapi.ts` | Spotify Web API client: requests, retries, response models. |
+| `core/auth.ts`, `core/oauth.ts` | OAuth with PKCE and the one-shot local callback server. |
+| `core/tokens.ts` | Token store, encrypted with the desktop keyring. |
+| `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
+| `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
+| `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
+| `core/settings.ts` | `settings.json` in the config folder. |
+| `core/migrate.ts` | One-time move of the 0.x sign-in. |
+| `core/updater.ts`, `updater-backend.ts` | Update checks and installs on top of electron-updater. |
+| `server.ts` | The static server for the interface, with its Content-Security-Policy. |
+| `security.ts` | Permission and navigation rules. |
+| `tray.ts` | Tray icon and close-to-tray. |
+
+## Security
+
+- The window uses `sandbox: true`, `contextIsolation: true` and `nodeIntegration: false`. The
+  Chromium sandbox is always on; no `--no-sandbox` or `--no-zygote` appears in the code, the
+  launcher or the packaging.
+- The preload script forwards only commands in the registry; unknown names are rejected.
+- The Content-Security-Policy allows scripts from the app itself and `https://sdk.scdn.co`, and
+  connections only to the app and Spotify's hosts. The page can't navigate away, and new
+  windows open in the system browser.
+- Widevine needs a secure context, so the interface is served from
+  `http://127.0.0.1:<random port>` by a small server that only serves the packaged files.
+- Only the media-key-system permission is granted to Spotify's SDK; fullscreen is granted to the
+  app's own page.
+
+### The launcher and `CHROME_DESKTOP`
+
+castLabs 44 and 45 crash at start when the `CHROME_DESKTOP` environment variable is set, which
+happens when the app is started from another Electron app's environment, such as a terminal in
+VS Code. The sandbox's zygote process resolves that desktop entry through GLib, which starts a
+thread and fails Chromium's single-thread check
+([castlabs/electron-releases#165](https://github.com/castlabs/electron-releases/issues/165)).
+So `/usr/bin/lightsound` is a shell script (`build/lightsound.sh`) that unsets `CHROME_DESKTOP`
+and then runs the binary; the package's install script points the menu entry at it. castLabs 46
+fixes the crash, and the app moves to it once it's stable. The install script also gives
+`chrome-sandbox` the setuid bit the sandbox needs on systems that restrict unprivileged user
+namespaces.
+
+## Signing in
+
+Spotify lets apps in development mode connect only with the user's own Client ID, so setup asks
+for one (see [setup.md](setup.md)).
+
+1. The main process opens Spotify's sign-in page in the default browser, using OAuth with PKCE,
+   so no client secret exists anywhere.
+2. Spotify redirects to `http://127.0.0.1:8989/callback`, where LightSound briefly listens for
+   the one response, then stops listening.
+3. The access token (valid for an hour) and refresh token are encrypted with Electron's
+   `safeStorage` and stored in the profile folder. The main process refreshes the access token
+   shortly before it expires. When Spotify rejects the refresh token (`invalid_grant`), the
+   interface shows a reconnect banner.
+
+A second, optional sign-in ("artist and playlist details") uses the client ID of Spotify's own
+desktop app, with the redirect `http://127.0.0.1:8989/login`. Its token is stored and refreshed
+the same way. It exists to read an artist's top tracks and
+the contents of playlists you follow but don't own from Spotify's internal endpoints, because
+the Web API stopped serving both in 2026. That path is unofficial. Nothing else depends on it.
+
+0.x users: on first start the app reads the old settings file, which keeps its place and format,
+and moves the old keyring entry into `safeStorage` once. If either step fails, it shows the
+sign-in screen.
+
+## Playback
+
+The SDK (`src/lib/sdk.ts`) runs in the interface page, asks the main process for a current
+access token, and shows up in Spotify as a Connect device named **LightSound**. It reports its
+state directly to the interface's player store. Play, pause, skip, seek, shuffle and repeat
+are Web API calls aimed at that device. Volume is set on the SDK player itself; the slider
+follows a curve (`gain = position^1.66`) so its middle sounds about half as loud. Renaming the
+device disconnects the SDK player and creates a new one under the new name, with no restart.
+
+Chromium exposes the page's Media Session as MPRIS, so the interface sets
+`navigator.mediaSession` metadata and handlers, and media keys and the desktop's media widget
+work without a native module.
+
+## Other devices and the request budget
+
+Because the SDK reports this computer's playback, polling only exists to notice another device
+playing. If one is (a phone, a speaker), the player bar shows it ("Playing on …") and the
+controls go to that device.
+
+| Situation | Interval |
+|---|---|
+| Window visible, nothing playing here | 45 s |
+| This computer is playing | 60 s |
+| One minute after the Devices panel opens or playback moves | 5 s |
+| Window hidden, nothing playing | paused |
+
+The target is about 150 automatic Web API calls an hour in steady use, counting the poller, the
+heart check on each new track, the Devices panel while it's open, and token refreshes. Calls you
+trigger by browsing or searching don't count. All Web API traffic goes through the main process,
+which counts calls per hour for a debug log. On a 429 response the app reads `Retry-After`,
+shows "Spotify is limiting requests until HH:MM" once, and stops automatic calls until then.
+
+## Library and pages
+
+Everything you browse comes from the Spotify Web API: playlists, albums, artists, Liked Songs,
+search, the queue and the device list. Creating playlists, adding songs and liking songs are Web
+API calls too. The home page is built from what the API still offers: recently played, your top
+artists and songs, and your playlists.
+
+## Lyrics
+
+The main process asks [LRCLIB](https://lrclib.net) for the song by artist, title, album and
+length. If there's no exact match, it searches by artist and title and takes the result closest
+in length (within 3 seconds). Results are cached per song while the app runs. Time-synced
+lyrics come as LRC text, which the interface parses (`src/lib/lrc.ts`) and follows as the song
+plays.
+
+## Colours
+
+Album, playlist and lyrics pages take their colour from the cover. The interface shrinks the
+cover to 32×32 pixels, groups the pixels by hue, and picks the most vivid hue
+(`src/lib/coverColor.ts`). It works in the OKLCH colour space so different hues come out equally
+bright: the header starts at that hue and fades into a dark shade of it.
+
+## Updates
+
+The main process asks [electron-updater](https://www.electron.build/auto-update) to check this
+repository's GitHub Releases from time to time, and
+the release's `latest-linux.yml` says what's newest. When there is a newer version, an update
+button appears in the top bar; Settings → About has the same check by hand. The package carries
+a stamp saying whether it is a deb or an rpm, so the updater picks the right file. Installing
+runs through the system's package manager and asks for your password through polkit; the app
+then restarts.
+
+## Keyboard shortcuts
+
+One key listener (`src/lib/shortcutActions.ts`) handles Spotify's shortcut set, matched on
+physical keys so they work with any keyboard layout. It ignores typing keys while a text field
+has focus.
+
+## Files on your computer
+
+| What | Where |
+|---|---|
+| Settings and Client ID | `~/.config/lightsound/settings.json` |
+| Encrypted sign-ins, Chromium profile (including Widevine) | `~/.config/lightsound/` |
+| Downloaded updates | the updater's cache folder, removed after install |
+
+## Measuring memory
+
+`tools/measure-memory.py` starts the app, waits for the "player engine ready" log line, sums
+the proportional set size of every process grouped by Electron's process type, quits the app,
+and reports how much memory that freed. A spike with the real interface measured about
+390–400 MB idle, against about 700 MB for the 0.x version, which ran a window and a hidden
+browser. Final numbers for 1.0 will replace these.

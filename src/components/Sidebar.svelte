@@ -7,6 +7,8 @@
   import LibraryChips from "./LibraryChips.svelte";
   import SortMenu from "./SortMenu.svelte";
   import { overlayScroll } from "../lib/scrollbar";
+  import { router } from "../lib/router.svelte";
+  import { untrack } from "svelte";
 
   /** The icon rail (narrow windows, or collapsed by the user): see ui.widths. */
   let { collapsed, oncreate }: { collapsed: boolean; oncreate?: () => void } = $props();
@@ -21,8 +23,18 @@
     searching = true;
     queueMicrotask(() => searchInput?.focus());
   }
+  // Leaving the expanded library: opening anything (an item, Home, Search, Back) shows that page.
+  $effect(() => {
+    void router.current;
+    untrack(() => { ui.libExpanded = false; });
+  });
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && expanded && !sortOpen && !e.defaultPrevented) ui.libExpanded = false;
+  }
   const ViewIcon = $derived(expanded || library.prefs.view === "grid" ? LayoutGrid : library.prefs.view === "compact" ? AlignJustify : List);
 </script>
+
+<svelte:window {onkeydown} />
 
 {#snippet tools()}
   {#if searching || library.query}

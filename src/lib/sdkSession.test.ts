@@ -3,6 +3,8 @@ import type { EngineCommand } from "./ipc";
 
 const h = vi.hoisted(() => ({
   commandCb: null as null | ((c: EngineCommand) => void),
+  renamedCb: null as null | ((name: string) => void),
+  stopped: 0,
   started: [] as [string, number][],
 }));
 vi.mock("./ipc", () => ({
@@ -12,7 +14,7 @@ vi.mock("./ipc", () => ({
   },
   events: {
     onEngineCommand: async (cb: (c: EngineCommand) => void) => { h.commandCb = cb; return () => {}; },
-    onDeviceRenamed: async () => () => {},
+    onDeviceRenamed: async (cb: (name: string) => void) => { h.renamedCb = cb; return () => {}; },
   },
 }));
 vi.mock("./sdk", () => ({
@@ -20,8 +22,7 @@ vi.mock("./sdk", () => ({
   SdkPlayer: class {
     async start(name: string, v: number) { h.started.push([name, v]); }
     async apply() {}
-    async rename() {}
-    stop() {}
+    stop() { h.stopped++; }
   },
 }));
 
@@ -50,6 +51,18 @@ describe("startSdkSession volume", () => {
     h.commandCb!({ op: "volume", value: 40000 });
     expect(player.state.volume).toBe(40000);
     stop();
+  });
+});
+
+describe("startSdkSession rename", () => {
+  beforeEach(() => { (globalThis as { window?: unknown }).window = { lightsound: {} }; h.stopped = 0; });
+  afterEach(() => { delete (globalThis as { window?: unknown }).window; });
+
+  it("a rename disconnects the player before the app restarts", async () => {
+    startSdkSession();
+    await flush();
+    h.renamedCb!("Kitchen");
+    expect(h.stopped).toBe(1);
   });
 });
 

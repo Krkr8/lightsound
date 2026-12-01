@@ -71,3 +71,82 @@ export function installMediaSession(d: MediaSessionDeps): () => void {
     }
   };
 }
+
+export const SDK_ORIGIN = "https://sdk.scdn.co";
+const ACTIONS: readonly Action[] = ["play", "pause", "nexttrack", "previoustrack", "seekto"];
+type Init = NonNullable<ReturnType<typeof metadataFor>>;
+
+/**
+ * A media session that lives in Spotify's player iframe. Chromium shows the session of the frame
+ * that plays the audio, which is that iframe, not this page. The main process injects a small
+ * script there (electron/mediaShim.ts); this side sends it the state and receives its buttons.
+ * Pass it to installMediaSession with `makeMetadata: plainMetadata`.
+ */
+export class SdkFrameSession implements MediaSessionLike {
+  #metadata: Init | null = null;
+  #playbackState: MediaSessionLike["playbackState"] = "none";
+  #position: { duration: number; position: number; playbackRate: number } | null = null;
+  #handlers = new Map<Action, (d: { seekTime?: number }) => void>();
+  #queued = false;
+
+  constructor(private readonly frame: () => Window | null) {}
+
+  get metadata(): MediaMetadata | null {
+    return this.#metadata as unknown as MediaMetadata | null;
+  }
+  set metadata(m: MediaMetadata | null) {
+    this.#metadata = m as unknown as Init | null;
+    if (!m) this.#position = null;
+    this.#schedule();
+  }
+  get playbackState() {
+    return this.#playbackState;
+  }
+  set playbackState(s: MediaSessionLike["playbackState"]) {
+    this.#playbackState = s;
+    this.#schedule();
+  }
+  setPositionState(p: { duration: number; position: number; playbackRate: number }): void {
+    this.#position = p;
+    this.#schedule();
+  }
+  setActionHandler(action: Action, handler: ((d: { seekTime?: number }) => void) | null): void {
+    if (handler) this.#handlers.set(action, handler);
+    else this.#handlers.delete(action);
+  }
+
+  /** Feed `message` events of this window here. */
+  onMessage(e: Pick<MessageEvent, "origin" | "source" | "data">): void {
+    const target = this.frame();
+    if (e.origin !== SDK_ORIGIN || !target || e.source !== target) return;
+    const m = e.data as { lightsound?: unknown; kind?: unknown; action?: unknown; seekTime?: unknown } | null;
+    if (!m || m.lightsound !== true) return;
+    if (m.kind === "media-ready") this.#post();
+    else if (m.kind === "media-action" && ACTIONS.includes(m.action as Action)) {
+      this.#handlers.get(m.action as Action)?.(typeof m.seekTime === "number" && Number.isFinite(m.seekTime) ? { seekTime: m.seekTime } : {});
+    }
+  }
+
+  #schedule(): void {
+    if (this.#queued) return;
+    this.#queued = true;
+    queueMicrotask(() => {
+      this.#queued = false;
+      this.#post();
+    });
+  }
+  #post(): void {
+    this.frame()?.postMessage(
+      { lightsound: true, kind: "media-state", metadata: this.#metadata, playbackState: this.#playbackState, position: this.#position },
+      SDK_ORIGIN,
+    );
+  }
+}
+
+/** For SdkFrameSession: metadata crosses frames as a plain object. */
+export const plainMetadata = (i: Init) => i as unknown as MediaMetadata;
+
+/** The Web Playback SDK's iframe in this page, if it has loaded. */
+export function sdkFrame(doc: Document = document): Window | null {
+  return doc.querySelector<HTMLIFrameElement>(`iframe[src^="${SDK_ORIGIN}/"]`)?.contentWindow ?? null;
+}

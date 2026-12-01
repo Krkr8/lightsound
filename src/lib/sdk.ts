@@ -69,15 +69,6 @@ export class SdkPlayer {
     if (!this.#stopped && !this.#player) this.#create();
   }
 
-  /** Spotify can't rename a live player: disconnect it and make a new one, same volume. */
-  async rename(name: string): Promise<void> {
-    this.#name = name;
-    if (this.#stopped || !this.#sdk) return;
-    this.#discard();
-    this.deps.status({ state: "starting" });
-    this.#create();
-  }
-
   async apply(cmd: EngineCommand): Promise<void> {
     const p = this.#player;
     if (!p) return;

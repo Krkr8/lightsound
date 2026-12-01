@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, webFrameMain, type WebContents } from "electron";
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { dispatch, toEnvelope } from "./bridge";
 import { allowPermission, startupFailureMessage } from "./security";
 import { LyricsClient } from "./core/lyrics";
+import { MetadataClient } from "./core/metadata/client";
+import { SDK_ORIGIN, mediaShim } from "./mediaShim";
 import { LoginGate, registry, type Ctx, type Runtime } from "./commands";
 import { startServer } from "./server";
 import { SettingsStore } from "./core/settings";
@@ -14,6 +16,8 @@ import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
 import { Budget } from "./core/budget";
 import { Poller } from "./core/poller";
 import { WebApi } from "./core/webapi";
+import { Updater, inertBackend } from "./core/updater";
+import { canElevate, electronUpdaterBackend } from "./updater-backend";
 import { createTray, showWindow } from "./tray";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
@@ -73,6 +77,10 @@ const auth = new Auth(
 );
 auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
 const budget = new Budget((e, p) => emit(e, p));
+// Dev-only: print the rolling one-hour Web API call count every minute (release check).
+if (process.env.LIGHTSOUND_LOG_BUDGET) {
+  setInterval(() => console.log("BUDGET", JSON.stringify({ at: new Date().toISOString(), ...budget.perHour() })), 60_000).unref();
+}
 const api = new WebApi(auth, { budget });
 const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
 
@@ -88,11 +96,29 @@ const ctx: Ctx = {
   tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
   runtime,
   lyrics: new LyricsClient({ version: app.getVersion() }),
+  meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force) }),
   poke: () => poller.poke(),
   burst: () => poller.burst(),
   setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),
+  restart: () => {
+    // Give the page a moment to disconnect its player and show the notice. The relaunched
+    // process inherits this environment, and Chromium has set CHROME_DESKTOP in it, which
+    // breaks the castLabs sandbox (castlabs/electron-releases#165): clear it first.
+    setTimeout(() => {
+      delete process.env.CHROME_DESKTOP;
+      app.relaunch();
+      app.quit();
+    }, 800);
+  },
+  updater: new Updater({
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    backend: app.isPackaged ? electronUpdaterBackend() : inertBackend(app.getVersion()),
+    canElevate,
+    emit,
+  }),
 };
 
 /** Only accept IPC from the main frame of our own window. */
@@ -193,6 +219,21 @@ async function createWindow(): Promise<void> {
   wc.setWindowOpenHandler(({ url: target }) => {
     openExternal(target);
     return { action: "deny" };
+  });
+
+  // The media notification follows Spotify's player iframe (it plays the audio): give it the
+  // track details and route its buttons back to the page. See mediaShim.ts.
+  wc.on("did-frame-finish-load", (_e, isMainFrame, frameProcessId, frameRoutingId) => {
+    if (isMainFrame) return;
+    const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
+    if (!frame || frame.isDestroyed()) return;
+    let frameOrigin = "";
+    try {
+      frameOrigin = new URL(frame.url).origin;
+    } catch {
+      return;
+    }
+    if (frameOrigin === SDK_ORIGIN) frame.executeJavaScript(mediaShim(origin)).catch(() => {});
   });
 
   // Dev-only check that the renderer has no Node globals.
