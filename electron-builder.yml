@@ -9,6 +9,9 @@ files:
   - dist/**
   - dist-electron/**
   - package.json
+extraResources:
+  - from: build/icons/32x32.png
+    to: icons/32x32.png
 publish:
   provider: github
   owner: Krkr8

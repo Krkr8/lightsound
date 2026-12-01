@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, events, type AuthStatus } from "./lib/ipc";
   import { player, emptyState } from "./lib/player.svelte";
+  import { installMediaSession, type MediaSessionLike } from "./lib/mediaSession";
   import { engine } from "./lib/engine.svelte";
   import { updater } from "./lib/updater.svelte";
   import { library } from "./lib/library.svelte";
@@ -59,6 +60,9 @@
     refreshStatus();
   }
 
+  let syncMedia: () => void = () => {};
+  $effect(() => { void player.state; syncMedia(); });
+
   onMount(() => {
     const unlisten = [
       events.onPlayerState((s) => { player.state = s; }),
@@ -81,6 +85,10 @@
     const stopUpdater = updater.init();
     const stopTips = installTooltips();
     const stopKeys = installShortcuts();
+    syncMedia = typeof navigator !== "undefined" && "mediaSession" in navigator
+      ? installMediaSession({ session: navigator.mediaSession as unknown as MediaSessionLike, api, get: () => player.state })
+      : () => {};
+    const mediaTick = setInterval(() => syncMedia(), 5000);
     refreshStatus();
     api.playerState().then((s) => { if (s.trackUri) player.state = s; }).catch(() => {});
     const onResize = () => { ui.windowWidth = window.innerWidth; ui.windowHeight = window.innerHeight; };
@@ -88,6 +96,7 @@
     const tick = setInterval(() => { if (player.state.playing) player.now = Date.now(); }, 250);
     return () => {
       clearInterval(tick);
+      clearInterval(mediaTick);
       window.removeEventListener("resize", onResize);
       stopEngine();
       stopUpdater();

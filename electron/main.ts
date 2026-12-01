@@ -1,4 +1,4 @@
-import { app, BrowserWindow, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, type WebContents } from "electron";
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -14,6 +14,7 @@ import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
 import { Budget } from "./core/budget";
 import { Poller } from "./core/poller";
 import { WebApi } from "./core/webapi";
+import { createTray, showWindow } from "./tray";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
@@ -47,6 +48,8 @@ async function initTokens(): Promise<void> {
   }
 }
 let win: BrowserWindow | null = null;
+let quitting = false;
+let tray: Tray | null = null;
 let closeServer = null as (() => Promise<void>) | null;
 
 /** http(s) goes to the system browser; everything else is dropped. */
@@ -114,6 +117,26 @@ function registerIpc(): void {
   });
 }
 
+function trayIconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, "icons", "32x32.png") : join(app.getAppPath(), "build", "icons", "32x32.png");
+}
+
+function setupTray(): void {
+  if (tray) return;
+  try {
+    tray = createTray({
+      Tray,
+      Menu,
+      icon: trayIconPath(),
+      run: (command) => void dispatch(registry, ctx, command, {}).catch((e) => console.warn("tray command failed:", e)),
+      show: () => showWindow(win),
+      quit: () => app.quit(),
+    });
+  } catch (err) {
+    console.warn("tray unavailable:", (err as Error).message);
+  }
+}
+
 async function createWindow(): Promise<void> {
   const devUrl = process.env.LIGHTSOUND_DEV_URL;
   let url = devUrl;
@@ -152,6 +175,12 @@ async function createWindow(): Promise<void> {
   win.on("focus", () => poller.setVisible(true));
   win.on("hide", () => poller.setVisible(false));
   win.on("minimize", () => poller.setVisible(false));
+  win.on("close", (e) => {
+    if (!quitting && settings.get().close_to_tray && tray) {
+      e.preventDefault();
+      win?.hide();
+    }
+  });
   win.on("closed", () => {
     win = null;
   });
@@ -174,6 +203,7 @@ async function createWindow(): Promise<void> {
     });
   }
 
+  setupTray();
   await win.loadURL(url);
   poller.start();
   emit("startup-done", null);
@@ -183,13 +213,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
+    showWindow(win);
   });
+  // Hidden-to-tray is not "closed"; a real close (setting off, or quitting) ends the app.
   app.on("window-all-closed", () => app.quit());
+  app.on("before-quit", () => {
+    quitting = true;
+  });
   app.on("will-quit", () => {
+    tray?.destroy();
     poller.stop();
     void closeServer?.();
   });
