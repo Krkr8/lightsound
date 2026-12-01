@@ -76,6 +76,10 @@ const auth = new Auth(
 );
 auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
 const budget = new Budget((e, p) => emit(e, p));
+// Dev-only: print the rolling one-hour Web API call count every minute (release check).
+if (process.env.LIGHTSOUND_LOG_BUDGET) {
+  setInterval(() => console.log("BUDGET", JSON.stringify({ at: new Date().toISOString(), ...budget.perHour() })), 60_000).unref();
+}
 const api = new WebApi(auth, { budget });
 const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
 
