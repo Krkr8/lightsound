@@ -84,9 +84,16 @@ against about 700 MB for 0.x. Final numbers come with the release; measure your 
 - Your Spotify sign-ins are encrypted with the desktop keyring (through Electron's
   `safeStorage`) and stored in `~/.config/lightsound/`. Your Client ID and settings stay in
   `~/.config/lightsound/settings.json`.
-- LightSound talks to three services: Spotify, LRCLIB for lyrics, and GitHub to check for
-  updates. For lyrics it sends the song's title, artist, album and length; the update check
-  sends nothing about you. Nothing else leaves your computer.
+- LightSound connects to these places:
+  - **Spotify:** the Web API and sign-in, the player script from `sdk.scdn.co`, and the audio
+    streams. Spotify sees your account and what you play, as with any Spotify app.
+  - **LRCLIB:** the song's title, artist, album and length, only when you open lyrics.
+  - **GitHub:** update checks. GitHub sees your IP address and the app's version.
+  - **Google's Widevine servers:** the first start downloads the Widevine component (through
+    castLabs' component updater). That request carries the usual details of a download, such as
+    your IP address.
+
+  The app has no analytics, and it contacts no other servers of its own.
 - The Chromium sandbox is always on. The interface runs in a sandboxed page with context
   isolation and no Node.js access, and can only call a fixed list of commands.
 

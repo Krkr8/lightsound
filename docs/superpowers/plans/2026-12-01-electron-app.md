@@ -21,8 +21,7 @@ packages, and in-app updates.
 
 **Spec:** `docs/superpowers/specs/2026-12-01-electron-rewrite-design.md` (read it first).
 
-**Behavioural source:** LightSound 0.x, private repo `Krkr8/lightsound-legacy`, checked out at
-**branch `m7-volume-icon`**. "Port X" means: same
+**Behavioural source:** LightSound 0.x, private repo `Krkr8/lightsound-legacy`, a local checkout, **branch `m7-volume-icon`**. "Port X" means: same
 behaviour and the same user-facing text, and its Rust/TS tests become vitest tests.
 
 ## Global Constraints
