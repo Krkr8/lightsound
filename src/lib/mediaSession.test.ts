@@ -13,6 +13,7 @@ const track: PlayerState = {
   playing: true,
   positionMs: 5000,
   durationMs: 200000,
+  updatedAtMs: 0,
 };
 
 function setup(state: PlayerState) {
@@ -26,7 +27,7 @@ function setup(state: PlayerState) {
   const api = { togglePlay: vi.fn(async () => {}), next: vi.fn(async () => {}), prev: vi.fn(async () => {}), seek: vi.fn(async () => {}) };
   const cur = { state };
   const mk = (init: Record<string, unknown>) => init as unknown as MediaMetadata;
-  const sync = installMediaSession({ session, api, get: () => cur.state, makeMetadata: mk });
+  const sync = installMediaSession({ session, api, get: () => cur.state, now: () => 0, makeMetadata: mk });
   return { handlers, session, api, cur, sync };
 }
 
