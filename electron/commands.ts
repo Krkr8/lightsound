@@ -7,6 +7,7 @@ import { playlistItemTrack, type PlayerState } from "./core/models";
 import type { TokenKind } from "./core/tokens";
 import type { Token } from "./core/types";
 import type { LyricsClient } from "./core/lyrics";
+import type { Updater } from "./core/updater";
 import { APP_NAME, chooseTarget, validateClientId } from "./core/target";
 
 /** Tracks one browser sign-in at a time so `cancel_login` can stop it. */
@@ -53,6 +54,7 @@ export interface Ctx {
   /** Browser sign-in; main supplies how to open the browser. */
   signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel">): Promise<Token>;
   login: LoginGate;
+  updater: Pick<Updater, "check" | "install">;
 }
 
 export type Command = (args: Record<string, unknown>, ctx: Ctx) => Promise<unknown>;
@@ -285,11 +287,6 @@ export const registry: Record<string, Command> = {
   lyrics: async (a, ctx) => ctx.lyrics.get(str(a, "uri"), str(a, "artist"), str(a, "title"), str(a, "album"), num(a, "durationMs")),
 
   // ---- Later tasks ----
-  // TODO(Task 15): in-app updates.
-  check_update: async () => {
-    throw new Error("Updates aren't set up yet");
-  },
-  install_update: async () => {
-    throw new Error("Updates aren't set up yet");
-  },
+  check_update: async (_a, ctx) => ctx.updater.check(),
+  install_update: async (_a, ctx) => ctx.updater.install(),
 };

@@ -14,6 +14,8 @@ import { Auth, METADATA_CLIENT_ID, signIn } from "./core/auth";
 import { Budget } from "./core/budget";
 import { Poller } from "./core/poller";
 import { WebApi } from "./core/webapi";
+import { Updater } from "./core/updater";
+import { electronUpdaterBackend } from "./updater-backend";
 import { createTray, showWindow } from "./tray";
 import { migrateFromLegacy, type MigrateIo } from "./core/migrate";
 
@@ -93,6 +95,12 @@ const ctx: Ctx = {
   setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),
+  updater: new Updater({
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    backend: app.isPackaged ? electronUpdaterBackend() : { kind: null, check: async () => ({ available: false, version: app.getVersion(), notes: null }), download: async () => {}, quitAndInstall: () => {} },
+    emit,
+  }),
 };
 
 /** Only accept IPC from the main frame of our own window. */

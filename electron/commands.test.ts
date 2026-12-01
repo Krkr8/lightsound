@@ -45,6 +45,7 @@ function fake(over: { engine?: string | null; remote?: boolean; playing?: boolea
     setLocalPlaying: vi.fn(),
     signIn: vi.fn(async () => goodToken),
     login: { begin: () => new AbortController().signal, cancel: vi.fn() },
+    updater: { check: vi.fn(async () => ({ available: false })), install: vi.fn(async () => {}) },
   } as unknown as Ctx;
   return { ctx, events, calls, stored };
 }
@@ -275,7 +276,9 @@ describe("sign-in and settings", () => {
   });
   it("later-task commands answer plainly", async () => {
     const { ctx } = fake();
-    await expect(run(ctx, "check_update")).rejects.toBe("Updates aren't set up yet");
+    expect(await run(ctx, "check_update")).toEqual({ available: false });
+    await run(ctx, "install_update");
+    expect(ctx.updater.install).toHaveBeenCalledTimes(1);
     expect(await run(ctx, "artist_top_tracks", { id: "x" })).toEqual([]);
   });
 });
