@@ -11,6 +11,9 @@
     "allow-token-access",
     "allow-token-clear",
     "allow-sign-in",
-    "allow-sign-in-cancel"
+    "allow-sign-in-cancel",
+    "allow-settings-read",
+    "allow-settings-write",
+    "process:allow-restart"
   ]
 }
