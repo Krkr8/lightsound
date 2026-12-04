@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Measure LightSound's memory: start it, let it settle, sample, quit, and see what quitting freed.
 
-Memory is the proportional set size (PSS, from /proc/<pid>/smaps_rollup) summed over every
-process of the app, so memory shared between Chromium's processes is counted once. Processes
-are grouped by Electron's --type (main, renderer, gpu, zygote, network, ...).
+Two memory figures, both from /proc/<pid>/smaps_rollup and summed over every process of the app:
+
+- Private memory (`total_private_mb`, `private_mb` per type): Private_Clean + Private_Dirty,
+  the memory that belongs to one process only (USS). It is the figure that compares with
+  Windows' "Memory (private working set)", which tools/measure-memory.ps1 reports.
+- PSS (`total_pss_mb`, `pss_mb` per type): private memory plus a share of the memory shared with
+  other processes (libraries, shared memory between Chromium's processes), so shared memory is
+  counted once. Kept for comparisons with older Linux-only numbers.
+
+Processes are grouped by Electron's --type (main, renderer, gpu, zygote, network, ...).
 
 The app is ready when it prints "player engine ready" to its log; sampling starts after that,
 plus the settle time. Sign in once before measuring, or the player never starts.
@@ -62,14 +69,21 @@ def tree(root):
     return out
 
 
-def pss_kb(pid):
+def parse_rollup(text):
+    """PSS and private memory (Private_Clean + Private_Dirty), in kB, from smaps_rollup text."""
+    f = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith(":") and parts[1].isdigit():
+            f[parts[0][:-1]] = int(parts[1])
+    return {"pss": f.get("Pss", 0), "private": f.get("Private_Clean", 0) + f.get("Private_Dirty", 0)}
+
+
+def mem_kb(pid):
     try:
-        for line in open(f"/proc/{pid}/smaps_rollup"):
-            if line.startswith("Pss:"):
-                return int(line.split()[1])
+        return parse_rollup(open(f"/proc/{pid}/smaps_rollup").read())
     except OSError:
-        pass
-    return None
+        return None
 
 
 def argv(pid):
@@ -116,16 +130,18 @@ def cpu_ticks(pid):
 
 
 def sample(root, samples, interval):
-    """Average PSS per process type over the samples, and CPU time used between the first and
-    the last sample. A process that starts during the window counts all of its CPU time."""
-    totals, counts, first, last, kinds = {}, {}, {}, {}, {}
+    """Average PSS and private memory per process type over the samples, and CPU time used
+    between the first and the last sample. A process that starts during the window counts all
+    of its CPU time."""
+    totals, private, counts, first, last, kinds = {}, {}, {}, {}, {}, {}
     for i in range(samples):
         for p in tree(root):
-            kb = pss_kb(p)
+            kb = mem_kb(p)
             if kb is None:
                 continue
             t = kind(argv(p))
-            totals[t] = totals.get(t, 0) + kb
+            totals[t] = totals.get(t, 0) + kb["pss"]
+            private[t] = private.get(t, 0) + kb["private"]
             counts[t] = counts.get(t, 0) + 1
             ticks = cpu_ticks(p)
             if ticks is not None:
@@ -142,10 +158,12 @@ def sample(root, samples, interval):
         cpu[kinds[p]] = cpu.get(kinds[p], 0) + max(ticks - first.get(p, 0), 0) / hz
     mb = lambda kb: round(kb / samples / 1024, 1)
     return {
+        "total_private_mb": mb(sum(private.values())),
         "total_pss_mb": mb(sum(totals.values())),
         "cpu_seconds": round(sum(cpu.values()), 2),
-        "by_type": {t: {"pss_mb": mb(v), "processes": counts[t] // samples, "cpu_seconds": round(cpu.get(t, 0), 2)}
-                    for t, v in sorted(totals.items(), key=lambda x: -x[1])},
+        "by_type": {t: {"private_mb": mb(private[t]), "pss_mb": mb(totals[t]), "processes": counts[t] // samples,
+                        "cpu_seconds": round(cpu.get(t, 0), 2)}
+                    for t in sorted(private, key=lambda t: -private[t])},
     }
 
 
@@ -188,7 +206,7 @@ def run_attached(pid, settle, samples, interval):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Measure the memory (PSS) of every LightSound process, grouped by process type.")
+        description="Measure the memory (private and PSS) of every LightSound process, grouped by process type.")
     ap.add_argument("binary", nargs="?", help="path to the app, for example /usr/bin/lightsound")
     ap.add_argument("app_args", nargs="*", help="extra arguments for the app")
     ap.add_argument("--pid", type=int, help="sample this already running app (its main process) instead of starting one")
