@@ -2,7 +2,8 @@
 
 export const RELEASES_URL = "https://github.com/Krkr8/lightsound/releases";
 
-export type InstallKind = "deb" | "rpm";
+/** "nsis" is the Windows installer, updated by Tauri's updater plugin (src/platform/tauri.ts). */
+export type InstallKind = "deb" | "rpm" | "nsis";
 
 /** What the UI shows; same shape as 0.x. */
 export interface UpdateInfo {

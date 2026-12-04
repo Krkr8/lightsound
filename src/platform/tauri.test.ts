@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBackend, type TauriDeps } from "./tauri";
+import { createBackend, type DownloadEvent, type TauriDeps } from "./tauri";
 
 const CLIENT = "0123456789abcdef0123456789abcdef";
 const SDK = ["streaming", "user-read-email", "user-read-private"];
 const pub = (access: string, scopes = SDK, expiresAt = 9e9) => ({ access, expiresAt, scopes });
 
 /** A fake Rust side: records calls, answers like src-tauri does. */
-function fakeDeps(o: { settings?: string | null; tokens?: Record<string, unknown>; access?: (a: Record<string, unknown>) => unknown } = {}) {
+function fakeDeps(
+  o: { settings?: string | null; tokens?: Record<string, unknown>; access?: (a: Record<string, unknown>) => unknown; update?: TauriDeps["checkUpdate"] } = {},
+) {
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const tauriListeners = new Map<string, (p: unknown) => void>();
   const deps: TauriDeps = {
@@ -37,6 +39,7 @@ function fakeDeps(o: { settings?: string | null; tokens?: Record<string, unknown
     version: async () => "1.1.0",
     setFullscreen: vi.fn(async () => {}),
     relaunch: vi.fn(async () => {}),
+    checkUpdate: o.update,
   };
   return { deps, calls, tauriListeners };
 }
@@ -219,5 +222,71 @@ describe("Tauri backend", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Tauri updates", () => {
+  /** What the updater plugin's check() hands back when a newer release exists. */
+  function pending(o: { install?: () => Promise<void> } = {}) {
+    return {
+      version: "1.2.0",
+      body: "Fixes.",
+      download: vi.fn(async (on: (e: DownloadEvent) => void) => {
+        on({ event: "Started", data: { contentLength: 100 } });
+        on({ event: "Progress", data: { chunkLength: 40 } });
+        on({ event: "Progress", data: { chunkLength: 60 } });
+        on({ event: "Finished" });
+      }),
+      install: vi.fn(o.install ?? (async () => {})),
+    };
+  }
+
+  it("a development build doesn't check", async () => {
+    const b = await createBackend(fakeDeps().deps);
+    expect(await b.invoke("check_update")).toMatchObject({ available: false, kind: null, canInstall: false, current: "1.1.0" });
+  });
+
+  it("an installed copy reports a newer release as installable", async () => {
+    const b = await createBackend(fakeDeps({ update: async () => pending() }).deps);
+    expect(await b.invoke("check_update")).toMatchObject({ available: true, latest: "1.2.0", notes: "Fixes.", kind: "nsis", canInstall: true });
+  });
+
+  it("no newer release means up to date", async () => {
+    const b = await createBackend(fakeDeps({ update: async () => null }).deps);
+    expect(await b.invoke("check_update")).toMatchObject({ available: false, latest: "1.1.0", kind: "nsis", canInstall: false });
+  });
+
+  it("install downloads with progress, runs the installer and relaunches", async () => {
+    const u = pending();
+    const { deps } = fakeDeps({ update: async () => u });
+    const b = await createBackend(deps);
+    const progress: unknown[] = [];
+    b.listen("update-progress", (p) => progress.push(p));
+    await b.invoke("check_update");
+    await b.invoke("install_update");
+    expect(progress).toEqual([
+      { stage: "downloading", downloaded: 0, total: 0 },
+      { stage: "downloading", downloaded: 0, total: 100 },
+      { stage: "downloading", downloaded: 40, total: 100 },
+      { stage: "downloading", downloaded: 100, total: 100 },
+      { stage: "installing", downloaded: 100, total: 100 },
+      { stage: "restarting", downloaded: 100, total: 100 },
+    ]);
+    expect(u.install).toHaveBeenCalledTimes(1);
+    expect(deps.relaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed install is reported and doesn't relaunch", async () => {
+    const u = pending({ install: async () => Promise.reject(new Error("installer exited with code 2")) });
+    const { deps } = fakeDeps({ update: async () => u });
+    const b = await createBackend(deps);
+    await b.invoke("check_update");
+    await expect(b.invoke("install_update")).rejects.toMatch("The update couldn't be installed (installer exited with code 2).");
+    expect(deps.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("a failed check reads like the Linux one", async () => {
+    const b = await createBackend(fakeDeps({ update: async () => Promise.reject(new Error("error sending request: ERR_NAME_NOT_RESOLVED")) }).deps);
+    await expect(b.invoke("check_update")).rejects.toMatch("Couldn't reach GitHub");
   });
 });

@@ -11,7 +11,7 @@ import { OAuthError, type OAuthCode } from "../../core/oauth";
 import { Poller } from "../../core/poller";
 import { SettingsStore } from "../../core/settings";
 import type { Token, TokenKind } from "../../core/types";
-import { Updater, inertBackend } from "../../core/updater";
+import { Updater, inertBackend, type UpdateBackend } from "../../core/updater";
 import { WebApi } from "../../core/webapi";
 
 type Args = Record<string, unknown>;
@@ -28,6 +28,60 @@ export interface TauriDeps {
   version(): Promise<string>;
   setFullscreen(on: boolean): Promise<void>;
   relaunch(): Promise<void>;
+  /** The updater plugin's `check()`; absent in development builds, which don't update. */
+  checkUpdate?: () => Promise<PendingUpdate | null>;
+}
+
+/** The parts of the updater plugin's `Update` used here. */
+export interface PendingUpdate {
+  version: string;
+  body?: string | null;
+  download(onEvent: (e: DownloadEvent) => void): Promise<void>;
+  /** On Windows the app quits here and the installer relaunches it, so this never returns. */
+  install(): Promise<void>;
+}
+export type DownloadEvent =
+  | { event: "Started"; data: { contentLength?: number } }
+  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Finished" };
+
+/** core/updater.ts's backend over Tauri's updater plugin (the NSIS installer, signed feed). */
+export function tauriUpdateBackend(version: string, checkUpdate: () => Promise<PendingUpdate | null>, relaunch: () => Promise<void>): UpdateBackend {
+  let pending: PendingUpdate | null = null;
+  const errors = new Set<(e: unknown) => void>();
+  const quits = new Set<() => void>();
+  const sub = <T>(set: Set<T>, cb: T) => (set.add(cb), () => void set.delete(cb));
+  return {
+    kind: "nsis",
+    async check() {
+      pending = await checkUpdate();
+      return { available: pending !== null, version: pending?.version ?? version, notes: pending?.body ?? null };
+    },
+    async download(onProgress) {
+      if (!pending) throw new Error("No update was found.");
+      let done = 0;
+      let total = 0;
+      await pending.download((e) => {
+        if (e.event === "Started") total = e.data.contentLength ?? 0;
+        else if (e.event === "Progress") done += e.data.chunkLength;
+        else return;
+        onProgress(done, total);
+      });
+    },
+    quitAndInstall() {
+      const u = pending;
+      if (!u) throw new Error("No update was downloaded.");
+      u.install().then(
+        () => {
+          quits.forEach((cb) => cb());
+          return relaunch();
+        },
+        (e) => errors.forEach((cb) => cb(e)),
+      ).catch((e) => console.warn("could not restart:", e));
+    },
+    onError: (cb) => sub(errors, cb),
+    onQuit: (cb) => sub(quits, cb),
+  };
 }
 
 /** What Rust hands out instead of a token: no refresh token, ever. */
@@ -162,8 +216,12 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
       // Give the page a moment to disconnect its player and show the notice.
       setTimeout(() => void d.relaunch().catch((e) => console.warn("could not restart:", e)), 800);
     },
-    // Task 8 swaps in the Tauri updater.
-    updater: new Updater({ version, packaged: false, backend: inertBackend(version), emit }),
+    updater: new Updater({
+      version,
+      packaged: !!d.checkUpdate,
+      backend: d.checkUpdate ? tauriUpdateBackend(version, d.checkUpdate, d.relaunch) : inertBackend(version),
+      emit,
+    }),
   };
 
   const run = (cmd: unknown, args?: unknown) => dispatch(registry, ctx, cmd, args);
@@ -230,6 +288,8 @@ async function tauriDeps(): Promise<TauriDeps> {
     import("@tauri-apps/api/app"),
     import("@tauri-apps/api/window"),
   ]);
+  // `tauri dev` serves the page from Vite; only a release build (build:web) updates itself.
+  const updater = import.meta.env.PROD ? await import("@tauri-apps/plugin-updater") : null;
   return {
     invoke: (cmd, args) => core.invoke(cmd, args),
     listen: (name, cb) => event.listen(name, (e) => cb(e.payload)),
@@ -238,6 +298,7 @@ async function tauriDeps(): Promise<TauriDeps> {
     version: () => app.getVersion(),
     setFullscreen: (on) => win.getCurrentWindow().setFullscreen(on),
     relaunch: () => proc.relaunch(),
+    checkUpdate: updater ? () => updater.check() : undefined,
   };
 }
 
