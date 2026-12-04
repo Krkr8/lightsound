@@ -10,7 +10,8 @@
  */
 export const SDK_ORIGIN = "https://sdk.scdn.co";
 
-const ACTIONS = ["play", "pause", "nexttrack", "previoustrack", "seekto"] as const;
+const ACTIONS = ["play", "pause", "stop", "nexttrack", "previoustrack", "seekto", "seekforward", "seekbackward"] as const;
+const num = (field: string) => `d && typeof d.${field} === "number" ? d.${field} : null`;
 
 export function mediaShim(appOrigin: string): string {
   return `(() => {
@@ -23,7 +24,7 @@ export function mediaShim(appOrigin: string): string {
   const handlers = () => {
     for (const action of ${JSON.stringify(ACTIONS)}) {
       try {
-        ms.setActionHandler(action, (d) => send({ kind: "media-action", action, seekTime: d && typeof d.seekTime === "number" ? d.seekTime : null }));
+        ms.setActionHandler(action, (d) => send({ kind: "media-action", action, seekTime: ${num("seekTime")}, seekOffset: ${num("seekOffset")} }));
       } catch (e) { /* action not supported */ }
     }
   };

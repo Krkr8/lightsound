@@ -1,13 +1,18 @@
 import type { PlayerState } from "./ipc";
 import { positionAt } from "./player.svelte";
 
-type Action = "play" | "pause" | "nexttrack" | "previoustrack" | "seekto";
+type Action = "play" | "pause" | "stop" | "nexttrack" | "previoustrack" | "seekto" | "seekforward" | "seekbackward";
+/** Seconds or a position, as the notification sends them (`seekOffset` for the stepped seeks). */
+type ActionDetails = { seekTime?: number; seekOffset?: number };
+
+/** How far the stepped seeks move when the notification gives no offset (as in 0.x). */
+export const SEEK_STEP_MS = 10_000;
 
 /** The slice of `navigator.mediaSession` we use, so tests can fake it. */
 export interface MediaSessionLike {
   metadata: MediaMetadata | null;
   playbackState: "none" | "paused" | "playing";
-  setActionHandler(action: Action, handler: ((d: { seekTime?: number }) => void) | null): void;
+  setActionHandler(action: Action, handler: ((d: ActionDetails) => void) | null): void;
   setPositionState?(s: { duration: number; position: number; playbackRate: number }): void;
 }
 
@@ -48,11 +53,21 @@ export function installMediaSession(d: MediaSessionDeps): () => void {
   const swallow = (p: Promise<unknown>) => void p.catch(() => {});
   d.session.setActionHandler("play", () => { if (hasTrack() && !d.get().playing) swallow(d.api.togglePlay()); });
   d.session.setActionHandler("pause", () => { if (hasTrack() && d.get().playing) swallow(d.api.togglePlay()); });
+  d.session.setActionHandler("stop", () => { if (hasTrack() && d.get().playing) swallow(d.api.togglePlay()); });
   d.session.setActionHandler("nexttrack", () => { if (hasTrack()) swallow(d.api.next()); });
   d.session.setActionHandler("previoustrack", () => { if (hasTrack()) swallow(d.api.prev()); });
   d.session.setActionHandler("seekto", (e) => {
     if (hasTrack() && typeof e.seekTime === "number") swallow(d.api.seek(Math.round(e.seekTime * 1000)));
   });
+  const step = (dir: 1 | -1) => (e: ActionDetails) => {
+    if (!hasTrack()) return;
+    const s = d.get();
+    const by = typeof e.seekOffset === "number" ? Math.round(e.seekOffset * 1000) : SEEK_STEP_MS;
+    const to = positionAt(s, (d.now ?? Date.now)()) + dir * by;
+    swallow(d.api.seek(Math.max(0, Math.min(s.durationMs, to))));
+  };
+  d.session.setActionHandler("seekforward", step(1));
+  d.session.setActionHandler("seekbackward", step(-1));
 
   let lastKey = "";
   return () => {
@@ -73,7 +88,7 @@ export function installMediaSession(d: MediaSessionDeps): () => void {
 }
 
 export const SDK_ORIGIN = "https://sdk.scdn.co";
-const ACTIONS: readonly Action[] = ["play", "pause", "nexttrack", "previoustrack", "seekto"];
+const ACTIONS: readonly Action[] = ["play", "pause", "stop", "nexttrack", "previoustrack", "seekto", "seekforward", "seekbackward"];
 type Init = NonNullable<ReturnType<typeof metadataFor>>;
 
 /**
@@ -86,7 +101,7 @@ export class SdkFrameSession implements MediaSessionLike {
   #metadata: Init | null = null;
   #playbackState: MediaSessionLike["playbackState"] = "none";
   #position: { duration: number; position: number; playbackRate: number } | null = null;
-  #handlers = new Map<Action, (d: { seekTime?: number }) => void>();
+  #handlers = new Map<Action, (d: ActionDetails) => void>();
   #queued = false;
 
   constructor(private readonly frame: () => Window | null) {}
@@ -110,7 +125,7 @@ export class SdkFrameSession implements MediaSessionLike {
     this.#position = p;
     this.#schedule();
   }
-  setActionHandler(action: Action, handler: ((d: { seekTime?: number }) => void) | null): void {
+  setActionHandler(action: Action, handler: ((d: ActionDetails) => void) | null): void {
     if (handler) this.#handlers.set(action, handler);
     else this.#handlers.delete(action);
   }
@@ -119,11 +134,15 @@ export class SdkFrameSession implements MediaSessionLike {
   onMessage(e: Pick<MessageEvent, "origin" | "source" | "data">): void {
     const target = this.frame();
     if (e.origin !== SDK_ORIGIN || !target || e.source !== target) return;
-    const m = e.data as { lightsound?: unknown; kind?: unknown; action?: unknown; seekTime?: unknown } | null;
+    const m = e.data as { lightsound?: unknown; kind?: unknown; action?: unknown; seekTime?: unknown; seekOffset?: unknown } | null;
     if (!m || m.lightsound !== true) return;
     if (m.kind === "media-ready") this.#post();
     else if (m.kind === "media-action" && ACTIONS.includes(m.action as Action)) {
-      this.#handlers.get(m.action as Action)?.(typeof m.seekTime === "number" && Number.isFinite(m.seekTime) ? { seekTime: m.seekTime } : {});
+      const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+      const details: ActionDetails = {};
+      if (finite(m.seekTime)) details.seekTime = m.seekTime;
+      if (finite(m.seekOffset)) details.seekOffset = m.seekOffset;
+      this.#handlers.get(m.action as Action)?.(details);
     }
   }
 
