@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "What the LightSound page may call. Only the main window, only the app's own page.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

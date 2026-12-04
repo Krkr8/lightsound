@@ -1,0 +1,49 @@
+//! LightSound's Windows shell. The page runs the shared TypeScript backend (`core/`);
+//! this crate only does what a page can't: the app identity, one instance, and (in later
+//! modules) tokens, sign-in, the settings file, the tray and the media flyout.
+
+use tauri::Manager;
+
+/// Must match `identifier` in tauri.conf.json: the Start menu shortcut carries the same
+/// id, so Windows shows "LightSound" with its icon in the media flyout and taskbar.
+pub const APP_ID: &str = "io.github.krkr8.lightsound";
+
+#[cfg(windows)]
+fn set_app_user_model_id() {
+    use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    let wide: Vec<u16> = APP_ID.encode_utf16().chain(std::iter::once(0)).collect();
+    // Failure only costs the name in the media flyout; the app still works.
+    unsafe {
+        SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+pub fn run() {
+    // Before any window exists, or Windows has already picked an id for us.
+    #[cfg(windows)]
+    set_app_user_model_id();
+
+    tauri::Builder::default()
+        // First, so a second launch exits before anything else starts.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
+        .run(tauri::generate_context!())
+        .expect("error while running LightSound");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_id_matches_config() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], super::APP_ID);
+    }
+}

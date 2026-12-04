@@ -14,8 +14,11 @@
     "test": "vitest run",
     "check": "svelte-check && tsc -p tsconfig.node.json --noEmit",
     "build": "vite build && node build/esbuild.mjs",
+    "build:web": "vite build",
     "start": "npm run build && electron .",
     "dist": "npm run build && electron-builder --linux deb rpm",
+    "tauri": "tauri",
+    "dist:win": "tauri build",
     "postinstall": "node node_modules/electron/install.js"
   },
   "dependencies": {
@@ -25,6 +28,7 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tauri-apps/cli": "^2.13.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.6",
     "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",

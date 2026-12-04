@@ -11,3 +11,5 @@ release/
 vite.config.ts.timestamp-*
 __pycache__/
 .pytest_cache/
+src-tauri/target/
+src-tauri/gen/
