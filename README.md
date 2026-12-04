@@ -85,21 +85,37 @@ runs), against about 700 MB for 0.x. Measure your own with
 
 ## Privacy
 
-- Your Spotify sign-ins are encrypted with the desktop keyring (through Electron's
-  `safeStorage`) and stored in `~/.config/lightsound/`. Your Client ID and settings stay in
-  `~/.config/lightsound/settings.json`.
-- LightSound connects to these places:
+- **Where your sign-ins and settings are kept:**
+  - **Linux:** your Spotify sign-ins are encrypted with the desktop keyring (through
+    Electron's `safeStorage`) and stored in `~/.config/lightsound/`. Your Client ID and
+    settings stay in `~/.config/lightsound/settings.json`.
+  - **Windows:** your Spotify sign-ins are in Windows Credential Manager, under the name
+    `lightsound`. Your Client ID and settings are in `%APPDATA%\lightsound\settings.json`, and
+    WebView2 keeps its page data in `%LOCALAPPDATA%\io.github.krkr8.lightsound\`.
+- LightSound connects to these places, on both platforms:
   - **Spotify:** the Web API and sign-in, the player script from `sdk.scdn.co`, and the audio
     streams. Spotify sees your account and what you play, as with any Spotify app.
   - **LRCLIB:** the song's title, artist, album and length, only when you open lyrics.
   - **GitHub:** update checks. GitHub sees your IP address and the app's version.
-  - **Google's Widevine servers:** the first start downloads the Widevine component (through
-    castLabs' component updater). That request carries the usual details of a download, such as
-    your IP address.
+  - **Google's Widevine servers (Linux only):** the first start downloads the Widevine
+    component (through castLabs' component updater). That request carries the usual details of
+    a download, such as your IP address. On Windows, Widevine comes with WebView2, which
+    Windows keeps up to date along with Microsoft Edge; LightSound downloads nothing for it.
 
   The app has no analytics, and it contacts no other servers of its own.
-- The Chromium sandbox is always on. The interface runs in a sandboxed page with context
-  isolation and no Node.js access, and can only call a fixed list of commands.
+- **Isolation:**
+  - **Linux:** the Chromium sandbox is always on. The interface runs in a sandboxed page with
+    context isolation and no Node.js access, and can only call a fixed list of commands.
+  - **Windows:** the interface runs in WebView2's sandboxed page. It can only call the
+    commands listed in the app's permission file, and it never receives a refresh token: those
+    stay in the app's own process.
+- **Removing everything:** uninstalling removes the app but keeps your sign-ins and settings,
+  so a reinstall picks up where you left off. To remove those too:
+  - **Linux:** delete `~/.config/lightsound/`. The keyring also keeps the key that encrypted
+    your sign-ins, as a "Chromium Safe Storage" entry for LightSound; you can delete it in your
+    keyring app (such as Seahorse or KWalletManager).
+  - **Windows:** delete `%APPDATA%\lightsound\` and `%LOCALAPPDATA%\io.github.krkr8.lightsound\`,
+    and remove the two `lightsound` entries under *Windows Credentials* in Credential Manager.
 
 ## Build from source
 

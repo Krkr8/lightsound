@@ -1,8 +1,8 @@
 # Setting up LightSound
 
 Setup takes about two minutes and happens once. You need a **Spotify Premium** account; Spotify
-only allows playback in third-party apps for Premium. You don't need a browser: LightSound
-brings its own.
+only allows playback in third-party apps for Premium. You don't need a browser: on Linux
+LightSound brings its own, and on Windows it uses WebView2.
 
 ## 1. Create a Spotify Client ID
 
@@ -25,8 +25,8 @@ free.
 
 ## 2. Connect LightSound
 
-Open LightSound. The first start downloads Widevine, which takes a few seconds. The setup
-screen has three steps:
+Open LightSound. On Linux, the first start downloads Widevine, which takes a few seconds (on
+Windows it comes with WebView2). The setup screen has three steps:
 
 1. **Add your Client ID:** paste it and click **Save Client ID**. It's stored on your computer
    only.
@@ -55,8 +55,8 @@ try again.
 **The sign-in page doesn't come back to LightSound**: something else may be using port 8989.
 Close other apps that might use it and try again. **Cancel** stops the waiting sign-in.
 
-**No sound, or an error about Widevine**: the first start needs an internet connection to
-download Widevine. Restart LightSound once you're online.
+**No sound, or an error about Widevine**: on Linux, the first start needs an internet
+connection to download Widevine. Restart LightSound once you're online.
 
 **LightSound crashes at start when run from a terminal**: if that terminal belongs to another
 Electron app such as VS Code, run `env -u CHROME_DESKTOP lightsound`. The menu entry and the
