@@ -30,7 +30,8 @@ export class EngineStore {
       heard = true;
       this.status = s;
     });
-    api.engineStatus().then((s) => { if (!heard) this.status = s; }).catch(() => {});
+    // Fills a blank only: an event, or a status set in this window (no Widevine), is newer.
+    api.engineStatus().then((s) => { if (!heard && this.status === null) this.status = s; }).catch(() => {});
     return () => { unlisten.then((f) => f()).catch(() => {}); };
   }
 }

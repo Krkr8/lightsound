@@ -169,3 +169,37 @@ describe("SdkFrameSession", () => {
     expect(skip).not.toHaveBeenCalled();
   });
 });
+
+import { RelaySession } from "./mediaSession";
+describe("RelaySession (Windows: the session lives in the app shell)", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const meta = { title: "Creep", artist: "Radiohead", album: "Pablo Honey", artwork: [{ src: "https://i.scdn.co/image/x" }] };
+
+  it("sends one batched state", async () => {
+    const sent: unknown[] = [];
+    const s = new RelaySession((m) => sent.push(m));
+    s.metadata = plainMetadata(meta);
+    s.playbackState = "paused";
+    s.setPositionState({ duration: 98, position: 3, playbackRate: 1 });
+    await tick();
+    expect(sent).toEqual([{ metadata: meta, playbackState: "paused", position: { duration: 98, position: 3, playbackRate: 1 } }]);
+  });
+
+  it("runs allowed actions with finite details only", () => {
+    const s = new RelaySession(() => {});
+    const seek = vi.fn();
+    const fwd = vi.fn();
+    const play = vi.fn();
+    s.setActionHandler("seekto", seek);
+    s.setActionHandler("seekforward", fwd);
+    s.setActionHandler("play", play);
+    s.act({ action: "seekto", seekTime: 42.5 });
+    s.act({ action: "seekforward", seekOffset: NaN });
+    s.act({ action: "skipad" });
+    s.act(null);
+    s.act("play");
+    expect(seek).toHaveBeenCalledWith({ seekTime: 42.5 });
+    expect(fwd).toHaveBeenCalledWith({});
+    expect(play).not.toHaveBeenCalled();
+  });
+});

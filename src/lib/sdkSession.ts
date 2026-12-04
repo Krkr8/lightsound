@@ -4,6 +4,7 @@ import { engine } from "./engine.svelte";
 import { player } from "./player.svelte";
 import { SdkPlayer, loadSdk } from "./sdk";
 import type { PlayerState } from "./ipc";
+import { checkWidevine } from "../platform/widevine";
 
 /** True when `next` only moves the playhead the way playing time already predicts. */
 export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boolean {
@@ -20,7 +21,7 @@ export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boo
  * On a rename the player disconnects; the main process then restarts the app (see `restart` in
  * commands.ts).
  */
-export function startSdkSession(): () => void {
+export function startSdkSession(check: typeof checkWidevine = checkWidevine): () => void {
   if (typeof window === "undefined" || !window.lightsound) return () => {};
   let lastSent: PlayerState | null = null;
   const sdk = new SdkPlayer({
@@ -45,8 +46,15 @@ export function startSdkSession(): () => void {
     }),
     events.onDeviceRenamed(() => sdk.stop()),
   ];
-  api.getSettings()
-    .then((s) => {
+  check()
+    .then(async (w) => {
+      if (cancelled) return;
+      // Windows: without Widevine in WebView2 the SDK would sit at "starting" forever.
+      if (!w.ok) {
+        engine.status = { state: "error", message: w.message };
+        return;
+      }
+      const s = await api.getSettings();
       if (cancelled) return;
       player.state = { ...player.state, volume: s.volume };
       return sdk.start(s.device_name ?? APP_NAME, s.volume);

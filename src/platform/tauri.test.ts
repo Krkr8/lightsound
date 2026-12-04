@@ -183,6 +183,21 @@ describe("Tauri backend", () => {
     expect(got).toEqual([{ op: "toggle" }]);
   });
 
+  it("media updates go to Rust and flyout buttons come back", async () => {
+    const { deps, calls, tauriListeners } = fakeDeps();
+    const b = await createBackend(deps);
+    const update = { metadata: null, playbackState: "none" as const, position: null };
+    b.media!.update(update);
+    await flush();
+    expect(calls.find(([c]) => c === "media_update")).toEqual(["media_update", { update }]);
+    const got: unknown[] = [];
+    const off = b.media!.onAction((a) => got.push(a));
+    tauriListeners.get("media-action")!({ action: "nexttrack" });
+    off();
+    tauriListeners.get("media-action")?.({ action: "previoustrack" });
+    expect(got).toEqual([{ action: "nexttrack" }]);
+  });
+
   it("openExternal opens only http(s)", async () => {
     const { deps } = fakeDeps();
     const b = await createBackend(deps);

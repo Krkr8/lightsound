@@ -9,6 +9,14 @@ declare global {
       openExternal(url: string): Promise<void>;
       version(): Promise<string>;
       setFullscreen(on: boolean): Promise<void>;
+      /**
+       * Windows only: the app shell publishes the media session (the flyout). Absent on Linux,
+       * where the session lives in Spotify's player iframe.
+       */
+      media?: {
+        update(state: import("./lib/mediaSession").MediaRelayState): void;
+        onAction(cb: (action: unknown) => void): () => void;
+      };
     };
   }
 }

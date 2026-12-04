@@ -97,6 +97,18 @@ describe("EngineStore", () => {
     expect(store.status).toEqual({ state: "ready" });
   });
 
+  it("a status set in this window before the initial fetch lands is kept (e.g. no Widevine)", async () => {
+    let resolve!: (s: EngineStatus | null) => void;
+    mocks.api.engineStatus.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const store = new EngineStore();
+    store.init();
+    await flush();
+    store.status = { state: "error", message: "no Widevine" };
+    resolve(null);
+    await flush();
+    expect(store.status).toEqual({ state: "error", message: "no Widevine" });
+  });
+
   it("keeps working when the status can't be read", async () => {
     mocks.api.engineStatus.mockRejectedValueOnce("boom");
     const store = new EngineStore();

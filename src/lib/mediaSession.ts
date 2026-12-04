@@ -91,20 +91,27 @@ export const SDK_ORIGIN = "https://sdk.scdn.co";
 const ACTIONS: readonly Action[] = ["play", "pause", "stop", "nexttrack", "previoustrack", "seekto", "seekforward", "seekbackward"];
 type Init = NonNullable<ReturnType<typeof metadataFor>>;
 
+/** The state a relayed session sends: what `navigator.mediaSession` would hold. */
+export type MediaRelayState = {
+  metadata: Init | null;
+  playbackState: MediaSessionLike["playbackState"];
+  position: { duration: number; position: number; playbackRate: number } | null;
+};
+
 /**
- * A media session that lives in Spotify's player iframe. Chromium shows the session of the frame
- * that plays the audio, which is that iframe, not this page. The main process injects a small
- * script there (core/mediaShim.ts); this side sends it the state and receives its buttons.
- * Pass it to installMediaSession with `makeMetadata: plainMetadata`.
+ * A media session kept somewhere else: Spotify's player iframe on Linux (SdkFrameSession), the
+ * app shell on Windows (Rust publishes it to the media flyout). Collects what
+ * installMediaSession sets, sends it in one batch, and runs the buttons that come back through
+ * `act`. Pass it to installMediaSession with `makeMetadata: plainMetadata`.
  */
-export class SdkFrameSession implements MediaSessionLike {
+export class RelaySession implements MediaSessionLike {
   #metadata: Init | null = null;
   #playbackState: MediaSessionLike["playbackState"] = "none";
-  #position: { duration: number; position: number; playbackRate: number } | null = null;
+  #position: MediaRelayState["position"] = null;
   #handlers = new Map<Action, (d: ActionDetails) => void>();
   #queued = false;
 
-  constructor(private readonly frame: () => Window | null) {}
+  constructor(private readonly send: (s: MediaRelayState) => void) {}
 
   get metadata(): MediaMetadata | null {
     return this.#metadata as unknown as MediaMetadata | null;
@@ -130,20 +137,20 @@ export class SdkFrameSession implements MediaSessionLike {
     else this.#handlers.delete(action);
   }
 
-  /** Feed `message` events of this window here. */
-  onMessage(e: Pick<MessageEvent, "origin" | "source" | "data">): void {
-    const target = this.frame();
-    if (e.origin !== SDK_ORIGIN || !target || e.source !== target) return;
-    const m = e.data as { lightsound?: unknown; kind?: unknown; action?: unknown; seekTime?: unknown; seekOffset?: unknown } | null;
-    if (!m || m.lightsound !== true) return;
-    if (m.kind === "media-ready") this.#post();
-    else if (m.kind === "media-action" && ACTIONS.includes(m.action as Action)) {
-      const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-      const details: ActionDetails = {};
-      if (finite(m.seekTime)) details.seekTime = m.seekTime;
-      if (finite(m.seekOffset)) details.seekOffset = m.seekOffset;
-      this.#handlers.get(m.action as Action)?.(details);
-    }
+  /** A button press from wherever the session lives: `{ action, seekTime?, seekOffset? }`. */
+  act(m: unknown): void {
+    const a = (m && typeof m === "object" ? m : {}) as { action?: unknown; seekTime?: unknown; seekOffset?: unknown };
+    if (!ACTIONS.includes(a.action as Action)) return;
+    const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+    const details: ActionDetails = {};
+    if (finite(a.seekTime)) details.seekTime = a.seekTime;
+    if (finite(a.seekOffset)) details.seekOffset = a.seekOffset;
+    this.#handlers.get(a.action as Action)?.(details);
+  }
+
+  /** Sends the current state now (e.g. when the other side has just loaded). */
+  flush(): void {
+    this.send({ metadata: this.#metadata, playbackState: this.#playbackState, position: this.#position });
   }
 
   #schedule(): void {
@@ -151,14 +158,29 @@ export class SdkFrameSession implements MediaSessionLike {
     this.#queued = true;
     queueMicrotask(() => {
       this.#queued = false;
-      this.#post();
+      this.flush();
     });
   }
-  #post(): void {
-    this.frame()?.postMessage(
-      { lightsound: true, kind: "media-state", metadata: this.#metadata, playbackState: this.#playbackState, position: this.#position },
-      SDK_ORIGIN,
-    );
+}
+
+/**
+ * Linux: Chromium shows the session of the frame that plays the audio, which is Spotify's player
+ * iframe, not this page. The main process injects a small script there (core/mediaShim.ts); this
+ * side sends it the state and receives its buttons.
+ */
+export class SdkFrameSession extends RelaySession {
+  constructor(private readonly frame: () => Window | null) {
+    super((s) => frame()?.postMessage({ lightsound: true, kind: "media-state", ...s }, SDK_ORIGIN));
+  }
+
+  /** Feed `message` events of this window here. */
+  onMessage(e: Pick<MessageEvent, "origin" | "source" | "data">): void {
+    const target = this.frame();
+    if (e.origin !== SDK_ORIGIN || !target || e.source !== target) return;
+    const m = e.data as { lightsound?: unknown; kind?: unknown } | null;
+    if (!m || m.lightsound !== true) return;
+    if (m.kind === "media-ready") this.flush();
+    else if (m.kind === "media-action") this.act(m);
   }
 }
 

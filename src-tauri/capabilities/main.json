@@ -14,6 +14,7 @@
     "allow-sign-in-cancel",
     "allow-settings-read",
     "allow-settings-write",
+    "allow-media-update",
     "process:allow-restart",
     "core:window:allow-set-fullscreen",
     {

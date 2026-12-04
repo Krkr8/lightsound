@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { api, events, type AuthStatus } from "./lib/ipc";
   import { player, emptyState } from "./lib/player.svelte";
-  import { SdkFrameSession, installMediaSession, plainMetadata, sdkFrame } from "./lib/mediaSession";
+  import { RelaySession, SdkFrameSession, installMediaSession, plainMetadata, sdkFrame } from "./lib/mediaSession";
   import { engine } from "./lib/engine.svelte";
   import { updater } from "./lib/updater.svelte";
   import { library } from "./lib/library.svelte";
@@ -85,11 +85,15 @@
     const stopUpdater = updater.init();
     const stopTips = installTooltips();
     const stopKeys = installShortcuts();
-    // The notification follows the SDK's iframe (it plays the audio); see SdkFrameSession.
+    // Linux: the notification follows the SDK's iframe (it plays the audio); see SdkFrameSession.
+    // Windows: the app shell publishes the flyout itself (window.lightsound.media).
+    const shell = window.lightsound?.media;
     const mediaFrame = new SdkFrameSession(() => sdkFrame());
-    const onMessage = (e: MessageEvent) => mediaFrame.onMessage(e);
+    const mediaTarget = shell ? new RelaySession((st) => shell.update(st)) : mediaFrame;
+    const stopShellMedia = shell?.onAction((a) => mediaTarget.act(a)) ?? (() => {});
+    const onMessage = (e: MessageEvent) => { if (!shell) mediaFrame.onMessage(e); };
     window.addEventListener("message", onMessage);
-    syncMedia = installMediaSession({ session: mediaFrame, api, get: () => player.state, makeMetadata: plainMetadata });
+    syncMedia = installMediaSession({ session: mediaTarget, api, get: () => player.state, makeMetadata: plainMetadata });
     const mediaTick = setInterval(() => syncMedia(), 5000);
     refreshStatus();
     api.playerState().then((s) => { if (s.trackUri) player.state = s; }).catch(() => {});
@@ -100,6 +104,7 @@
       clearInterval(tick);
       clearInterval(mediaTick);
       window.removeEventListener("message", onMessage);
+      stopShellMedia();
       window.removeEventListener("resize", onResize);
       stopEngine();
       stopUpdater();

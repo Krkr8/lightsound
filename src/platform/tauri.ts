@@ -204,6 +204,19 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
     },
     version: async () => version,
     setFullscreen: (on) => d.setFullscreen(!!on),
+    media: {
+      update: (state) => void d.invoke("media_update", { update: state }).catch(() => {}),
+      onAction: (cb) => {
+        let off: (() => void) | null = null;
+        let stopped = false;
+        // Tauri unlistens asynchronously; nothing may reach `cb` after the caller stopped.
+        d.listen("media-action", (a) => { if (!stopped) cb(a); }).then((f) => (stopped ? f() : (off = f))).catch(() => {});
+        return () => {
+          stopped = true;
+          off?.();
+        };
+      },
+    },
   };
 }
 

@@ -2,6 +2,7 @@
 //! this crate only does what a page can't: the app identity, one instance, and (in later
 //! modules) tokens, sign-in, the settings file, the tray and the media flyout.
 
+mod media;
 mod settings;
 mod signin;
 mod tokens;
@@ -44,6 +45,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .manage(tokens::Tokens::new(Box::new(tokens::KeyringVault)))
         .manage(signin::SignIn::default())
+        .manage(media::Media::default())
         .invoke_handler(tauri::generate_handler![
             tokens::token_get,
             tokens::token_access,
@@ -52,12 +54,14 @@ pub fn run() {
             signin::sign_in_cancel,
             settings::settings_read,
             settings::settings_write,
+            media::media_update,
         ])
         .setup(|app| {
             // No tray (some shells have none) only means closing quits, as on Linux.
             if let Err(e) = tray::build(app.handle()) {
                 eprintln!("tray unavailable: {e}");
             }
+            media::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

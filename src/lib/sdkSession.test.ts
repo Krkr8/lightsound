@@ -28,6 +28,7 @@ vi.mock("./sdk", () => ({
 
 import { startSdkSession } from "./sdkSession";
 import { player } from "./player.svelte";
+import { engine } from "./engine.svelte";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -51,6 +52,25 @@ describe("startSdkSession volume", () => {
     h.commandCb!({ op: "volume", value: 40000 });
     expect(player.state.volume).toBe(40000);
     stop();
+  });
+});
+
+describe("startSdkSession Widevine", () => {
+  beforeEach(() => { (globalThis as { window?: unknown }).window = { lightsound: {} }; h.started = []; engine.status = null; });
+  afterEach(() => { delete (globalThis as { window?: unknown }).window; });
+
+  it("no Widevine: the player shows why and doesn't start", async () => {
+    const msg = "This version of Microsoft Edge WebView2 (158.0.4370.45) can't play Spotify.";
+    startSdkSession(async () => ({ ok: false, message: msg }));
+    await flush();
+    expect(h.started).toEqual([]);
+    expect(engine.status).toEqual({ state: "error", message: msg });
+  });
+
+  it("Widevine present: the player starts", async () => {
+    startSdkSession(async () => ({ ok: true }));
+    await flush();
+    expect(h.started).toEqual([["LightSound", 12345]]);
   });
 });
 
