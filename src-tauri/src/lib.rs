@@ -43,6 +43,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(tokens::Tokens::new(Box::new(tokens::KeyringVault)))
         .manage(signin::SignIn::default())
         .manage(media::Media::default())

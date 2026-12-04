@@ -38,6 +38,18 @@
         "installMode": "currentUser",
         "displayLanguageSelector": false
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYwQUYzMEY5NEVEM0NCNkUKUldSdXk5Tk8rVEN2OEd1SjhhN1Rsa0hBd0QvdGNuWUhKMEJQVnpFT0diVHQ0RHk2Zk10VEVlZkkK",
+      "endpoints": [
+        "https://github.com/Krkr8/lightsound/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

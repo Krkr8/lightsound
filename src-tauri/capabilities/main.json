@@ -16,6 +16,7 @@
     "allow-settings-write",
     "allow-media-update",
     "process:allow-restart",
+    "updater:default",
     "core:window:allow-set-fullscreen",
     {
       "identifier": "opener:allow-open-url",
