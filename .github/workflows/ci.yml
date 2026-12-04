@@ -17,3 +17,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run check
+
+  # The Windows shell (src-tauri/): its tests use the real Windows APIs it is built for.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo test --manifest-path src-tauri/Cargo.toml

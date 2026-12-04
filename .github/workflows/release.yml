@@ -8,7 +8,39 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  # One draft release per tag; the Linux and Windows jobs both upload to it. Publishing it stays a
+  # manual step after the release checklist.
+  draft:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match package.json
+        run: |
+          want="v$(node -p 'require("./package.json").version')"
+          if [ "$want" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json ($want)"
+            exit 1
+          fi
+      - name: Create the draft release (or reuse one left by an earlier run)
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Drafts can't be fetched by tag, so look through the list.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" | head -n1)
+          if [ -z "$id" ]; then
+            prerelease=false
+            case "$TAG" in *-*) prerelease=true ;; esac
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
+              -f tag_name="$TAG" -f name="LightSound ${TAG#v}" -F draft=true -F prerelease=$prerelease --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +54,38 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run check
-      - name: Build installers and upload them to a draft release (electron-builder's default for GitHub)
+      - name: Build the deb and rpm and upload them to the draft (electron-builder finds it by tag)
         run: npm run dist -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # The Windows build needs no Electron: skip the postinstall that downloads castLabs Electron.
+      - run: npm ci --ignore-scripts
+      # The TypeScript tests run in the Linux job (same code); these are the Rust ones.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build the installer and upload it, its signature and latest.json to the draft
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater files; the public half is in src-tauri/tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.draft.outputs.id }}
+          # Only used for the download links in latest.json.
+          tagName: ${{ github.ref_name }}
+          releaseDraft: true
+          updaterJsonPreferNsis: true
