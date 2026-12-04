@@ -29,6 +29,7 @@
   import LogOutDialog from "./components/LogOutDialog.svelte";
   import ShortcutsDialog from "./components/ShortcutsDialog.svelte";
   import { installShortcuts } from "./lib/shortcutActions";
+  import { visibleInterval } from "./lib/visibleInterval";
   import HomePage from "./pages/HomePage.svelte";
   import PlaylistPage from "./pages/PlaylistPage.svelte";
   import SearchPage from "./pages/SearchPage.svelte";
@@ -99,9 +100,11 @@
     api.playerState().then((s) => { if (s.trackUri) player.state = s; }).catch(() => {});
     const onResize = () => { ui.windowWidth = window.innerWidth; ui.windowHeight = window.innerHeight; };
     window.addEventListener("resize", onResize);
-    const tick = setInterval(() => { if (player.state.playing) player.now = Date.now(); }, 250);
+    // The progress bar's clock. Off while hidden (tray, minimized); the 5 s media tick above keeps
+    // the notification and the flyout current meanwhile.
+    const stopTick = visibleInterval(() => { if (player.state.playing) player.now = Date.now(); }, 250);
     return () => {
-      clearInterval(tick);
+      stopTick();
       clearInterval(mediaTick);
       window.removeEventListener("message", onMessage);
       stopShellMedia();
