@@ -116,11 +116,16 @@ const playlistTracks = (i: number) => Array.from({ length: 14 + i * 3 }, (_, n) 
 
 const day = 86_400_000;
 const likedPool = allTracks.filter((_, i) => i % 3 !== 1);
-const liked: SavedTrack[] = emptyAccount ? [] : [...likedPool, ...likedPool.slice(0, 45)].map((track, i) => ({
-  added_at: new Date(Date.now() - i * day * 0.6 - 3_600_000).toISOString(), track,
+// `?liked=3000` makes Liked Songs that long, for checking long lists (scrolling, numbering, loading more).
+const likedCount = Math.max(0, Math.floor(Number(params.get("liked")))) || likedPool.length + 45;
+const liked: SavedTrack[] = emptyAccount ? [] : Array.from({ length: likedCount }, (_, i) => ({
+  added_at: new Date(Date.now() - i * day * 0.6 - 3_600_000).toISOString(), track: likedPool[i % likedPool.length],
 }));
 // Liked list repeats songs past the catalog size; give the repeats their own URIs so the list is realistic.
-liked.forEach((s, i) => { if (i >= likedPool.length) s.track = { ...s.track, id: `${s.track.id}x`, uri: `${s.track.uri}x` }; });
+liked.forEach((s, i) => {
+  const round = Math.floor(i / likedPool.length);
+  if (round > 0) s.track = { ...s.track, id: `${s.track.id}${"x".repeat(round)}`, uri: `${s.track.uri}${"x".repeat(round)}` };
+});
 const savedAlbums: SavedAlbum[] = emptyAccount ? [] : [0, 6, 3, 10, 7].map((i, n) => ({ added_at: new Date(Date.now() - n * 9 * day).toISOString(), album: summary(albums[i]) }));
 const followed = emptyAccount ? [] : [artists[0], artists[3], artists[1], artists[6]];
 const saved = new Set<string>([...liked.map((s) => s.track.uri), ...savedAlbums.map((s) => s.album.uri), ...followed.map((a) => a.uri)]);

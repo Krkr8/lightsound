@@ -8,6 +8,7 @@
   import { addOrSave, goToUri, trackMenu } from "../lib/actions";
   import { formatAddedAt, formatDuration, imageFor } from "../lib/format";
   import { trackColumns } from "../lib/layout";
+  import { visibleRange } from "../lib/virtualRows";
   import Cover from "./Cover.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
   import SavedIcon from "./SavedIcon.svelte";
@@ -53,6 +54,63 @@
   let selected = $state<string | null>(null);
   let width = $state(762);
 
+  // Long lists (Liked Songs, big playlists) render only the rows on screen, between two spacers.
+  // Short ones (albums, top tracks, search) render everything.
+  const VIRTUAL_MIN = 100;
+  const OVERSCAN = 8;
+  let table = $state<HTMLDivElement | null>(null);
+  let topSpacer = $state<HTMLDivElement | null>(null);
+  let rowHeight = $state(0);
+  let viewport = $state({ scrollTop: 0, height: 0, tableTop: 0 });
+  const virtual = $derived(tracks.length >= VIRTUAL_MIN);
+
+  // Row height comes from the CSS tokens.
+  $effect(() => {
+    const name = view === "compact" ? "--row-h-compact" : "--row-h";
+    if (table) rowHeight = parseFloat(getComputedStyle(table).getPropertyValue(name)) || 0;
+  });
+
+  function scrollParent(el: HTMLElement): HTMLElement {
+    for (let e = el.parentElement; e; e = e.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+    }
+    return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+  }
+
+  // The page scrolls, not the table: follow the nearest scrolling ancestor.
+  $effect(() => {
+    if (!virtual || !table) return;
+    const scroller = scrollParent(table);
+    const root = scroller === document.scrollingElement;
+    const measure = () => {
+      if (!topSpacer) return;
+      const top = root ? 0 : scroller.getBoundingClientRect().top;
+      viewport = {
+        scrollTop: scroller.scrollTop,
+        height: root ? window.innerHeight : scroller.clientHeight,
+        tableTop: topSpacer.getBoundingClientRect().top - top + scroller.scrollTop,
+      };
+    };
+    measure();
+    const target = root ? window : scroller;
+    target.addEventListener("scroll", measure, { passive: true });
+    const resize = new ResizeObserver(measure);
+    resize.observe(scroller);
+    resize.observe(table);
+    return () => {
+      target.removeEventListener("scroll", measure);
+      resize.disconnect();
+    };
+  });
+
+  const range = $derived(
+    virtual
+      ? visibleRange({ ...viewport, viewportHeight: viewport.height, rowHeight, count: tracks.length, overscan: OVERSCAN })
+      : { start: 0, end: tracks.length, padTop: 0, padBottom: 0 },
+  );
+  const shown = $derived(virtual ? tracks.slice(range.start, range.end) : tracks);
+  const headerRows = $derived(showHeader ? 1 : 0);
+
   const playable = (t: Track) => !t.is_local && t.is_playable !== false && !!t.id;
 
   // Ask which of these songs are liked (batched with every other table on screen).
@@ -85,9 +143,9 @@
   }
 </script>
 
-<div class="table" class:compact role="grid" aria-rowcount={tracks.length} bind:clientWidth={width}>
+<div class="table" class:compact role="grid" aria-rowcount={tracks.length + headerRows} bind:clientWidth={width} bind:this={table}>
   {#if showHeader}
-    <div class="row head" role="row" style:grid-template-columns={template} data-region={r("tl-header")}>
+    <div class="row head" role="row" aria-rowindex={1} style:grid-template-columns={template} data-region={r("tl-header")}>
       {#if showNumber}<span class="num" role="columnheader" data-region={r("tl-head-index")}>#</span>{/if}
       <span role="columnheader"><span data-region={r("tl-head-title:text")}>Title</span></span>
       {#if cols.album}<span role="columnheader">{extra ? "" : "Album"}</span>{/if}
@@ -95,7 +153,9 @@
       <span class="last" role="columnheader" aria-label="Duration"><span class="clock" data-region={r("tl-head-duration")}><Clock3 size={16} /></span></span>
     </div>
   {/if}
-  {#each tracks as t, i (t.uri + i)}
+  <div class="spacer" aria-hidden="true" bind:this={topSpacer} style:height="{range.padTop}px"></div>
+  {#each shown as t, j (t.uri + (range.start + j))}
+    {@const i = range.start + j}
     {@const current = player.state.trackUri === t.uri}
     {@const ok = playable(t)}
     {@const liked = likes.has(t.uri)}
@@ -105,6 +165,7 @@
       class:selected={selected === t.uri + i}
       class:disabled={!ok}
       role="row"
+      aria-rowindex={headerRows + i + 1}
       tabindex="0"
       style:grid-template-columns={template}
       title={ok ? "" : "This song can't be played here"}
@@ -163,6 +224,7 @@
       </span>
     </div>
   {/each}
+  <div class="spacer" aria-hidden="true" style:height="{range.padBottom}px"></div>
 </div>
 
 <style>
