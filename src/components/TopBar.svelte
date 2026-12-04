@@ -5,7 +5,7 @@
   import { menu } from "../lib/menu.svelte";
   import { ui } from "../lib/ui.svelte";
   import { library } from "../lib/library.svelte";
-  import { imageFor } from "../lib/format";
+  import { imageForDisplay } from "../lib/format";
   import Cover from "./Cover.svelte";
   import UpdateButton from "./UpdateButton.svelte";
 
@@ -69,7 +69,7 @@
     ], meBtn);
   }
 
-  const avatar = $derived(imageFor(library.me?.images, 32));
+  const avatar = $derived(imageForDisplay(library.me?.images, 32));
   const initial = $derived((library.me?.display_name ?? "?").slice(0, 1).toUpperCase());
 </script>
 

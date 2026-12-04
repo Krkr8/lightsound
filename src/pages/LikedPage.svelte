@@ -10,7 +10,7 @@
   import TrackTools from "../components/TrackTools.svelte";
   import Cover from "../components/Cover.svelte";
   import { filterTracks, sortTracks, type TrackSort, type TrackView } from "../lib/trackSort";
-  import { imageFor } from "../lib/format";
+  import { imageForDisplay } from "../lib/format";
   import LikedArt from "../components/LikedArt.svelte";
   import TrackTable from "../components/TrackTable.svelte";
 
@@ -70,7 +70,7 @@
   let view = $state<TrackView>("list");
   let query = $state("");
   const rows = $derived(filterTracks(sortTracks(visible.map((s) => ({ track: s.track, added: s.added_at })), sort), query));
-  const avatar = $derived(imageFor(library.me?.images, 24));
+  const avatar = $derived(imageForDisplay(library.me?.images, 24));
 </script>
 
 <EntityPage

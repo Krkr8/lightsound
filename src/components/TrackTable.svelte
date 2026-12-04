@@ -6,7 +6,7 @@
   import { likes } from "../lib/likes.svelte";
   import { menu } from "../lib/menu.svelte";
   import { addOrSave, goToUri, trackMenu } from "../lib/actions";
-  import { formatAddedAt, formatDuration, imageFor } from "../lib/format";
+  import { formatAddedAt, formatDuration, imageForDisplay } from "../lib/format";
   import { trackColumns } from "../lib/layout";
   import { visibleRange } from "../lib/virtualRows";
   import Cover from "./Cover.svelte";
@@ -187,7 +187,7 @@
       <span class="title-cell" role="gridcell" data-region={r("row-main", i)}>
         {#if cover}
           <span class="cover" class:with-play={!showNumber} data-region={r("row-cover", i)}>
-            <Cover src={imageFor(t.album?.images, 40)} size={40} />
+            <Cover src={imageForDisplay(t.album?.images, 40)} size={40} />
             {#if !showNumber}{@render playButton()}{/if}
           </span>
         {/if}

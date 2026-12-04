@@ -4,7 +4,7 @@
   import { addMenu } from "../lib/addMenu.svelte";
   import { library } from "../lib/library.svelte";
   import { addTrackToPlaylist, createPlaylist, toggleLikedSong } from "../lib/actions";
-  import { imageFor } from "../lib/format";
+  import { imageForDisplay } from "../lib/format";
   import Cover from "./Cover.svelte";
   import LikedArt from "./LikedArt.svelte";
 
@@ -40,7 +40,7 @@
     </button>
     {#each mine as pl (pl.id)}
       <button class="item" onclick={() => { const u = cur.uri; addMenu.close(); addTrackToPlaylist(pl, u); }}>
-        <Cover src={imageFor(pl.images, 32)} size={32} /><span class="ellipsis">{pl.name}</span>
+        <Cover src={imageForDisplay(pl.images, 32)} size={32} /><span class="ellipsis">{pl.name}</span>
       </button>
     {/each}
   </div>

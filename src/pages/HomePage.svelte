@@ -6,7 +6,7 @@
   import { router } from "../lib/router.svelte";
   import { home } from "../lib/home.svelte";
   import { recentAlbums } from "../lib/collections";
-  import { imageFor, joinArtists } from "../lib/format";
+  import { imageForDisplay, joinArtists } from "../lib/format";
   import { playInAlbum, run } from "../lib/actions";
   import { overlayScroll } from "../lib/scrollbar";
   import Cover from "../components/Cover.svelte";
@@ -45,7 +45,7 @@
       {#each quick as pl (pl.id)}
         <div class="tile">
           <button class="tile-main" onclick={() => router.go({ name: "playlist", id: pl.id })}>
-            <Cover src={imageFor(pl.images, 64)} size={48} radius={0} />
+            <Cover src={imageForDisplay(pl.images, 48)} size={48} radius={0} />
             <span class="name">{pl.name}</span>
           </button>
           <button class="tile-play" aria-label="Play {pl.name}" onclick={() => run(api.playContext(pl.uri))}>
@@ -59,7 +59,7 @@
   {#if recent.length}
     <Shelf title="Recently played" carousel flush region="shelf" onshowall={() => router.go({ name: "section", id: "recent" })}>
       {#each recent as al, i (al.uri)}
-        <Card title={al.name} subtitle="Album" image={imageFor(al.images, 200)} region={i === 0 ? "card" : undefined}
+        <Card title={al.name} subtitle="Album" image={imageForDisplay(al.images, 200)} region={i === 0 ? "card" : undefined}
           onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
       {/each}
     </Shelf>
@@ -68,7 +68,7 @@
   {#if home.topArtists.length}
     <Shelf title="Your top artists" carousel flush onshowall={() => router.go({ name: "section", id: "artists" })}>
       {#each home.topArtists as a (a.id)}
-        <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
+        <Card title={a.name} subtitle="Artist" image={imageForDisplay(a.images, 200)} round
           onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
       {/each}
     </Shelf>
@@ -77,7 +77,7 @@
   {#if home.topTracks.length}
     <Shelf title="Your top songs" carousel flush onshowall={() => router.go({ name: "section", id: "tracks" })}>
       {#each home.topTracks as t (t.uri)}
-        <Card title={t.name} subtitle={joinArtists(t.artists)} image={imageFor(t.album?.images, 200)}
+        <Card title={t.name} subtitle={joinArtists(t.artists)} image={imageForDisplay(t.album?.images, 200)}
           onclick={() => t.album?.id ? router.go({ name: "album", id: t.album.id }) : playInAlbum(t)} onplay={() => playInAlbum(t)} />
       {/each}
     </Shelf>
@@ -86,7 +86,7 @@
   {#if library.playlists.length}
     <Shelf title="Your playlists" carousel flush onshowall={() => router.go({ name: "library" })}>
       {#each library.playlists as pl (pl.id)}
-        <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageFor(pl.images, 200)}
+        <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageForDisplay(pl.images, 200)}
           onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))} />
       {/each}
     </Shelf>
