@@ -166,6 +166,12 @@ Closing to the tray hides the window and WebView2 marks the page hidden. While a
 Chromium doesn't throttle it. While paused and hidden, the poller pauses as it does on Linux when the window
 is minimized, so timer throttling doesn't matter then. Checked on the VM.
 
+Found on the VM: hiding the window alone, or minimizing it, left the page `visible` in WebView2,
+so the poller kept its on-screen schedule. The shell now hides the webview too (tray and
+minimize), which WebView2 reports as `hidden`. Measured after the fix: hidden and playing, about
+one Web API call a minute plus a few at each song change, and the next song started on its own;
+hidden or minimized and paused, no calls in five minutes.
+
 ## Upgrading from 0.x on Windows
 
 - 0.1.0 shipped an NSIS installer (per-user) and an MSI, with identifier
@@ -244,3 +250,22 @@ Total about 5–7 sessions. User tasks: approve this design; store the two updat
   [Scratter issue](https://github.com/scratterapp/scratter/issues/200),
   [Live Share SDK issue](https://github.com/microsoft/live-share-sdk/issues/14).
 - 0.x: `src-tauri/src/media.rs` (souvlaki with the window `HWND`), `settings.rs`, `migrate.rs`.
+
+## Release candidate check (1.1.0-rc.1, 2026-12-04)
+
+Run on the `win11` VM (Windows 11, 6 GB) with the CI-built installer unless noted.
+
+| Check | Result |
+|---|---|
+| Install over 0.1.0 (NSIS, running) | installer closes 0.1.0, exit 0; one Start-menu entry, one uninstall entry; `settings.json` byte-identical; still signed in, library and playback work with 0.1.0's tokens |
+| 0.1.0's librespot data in the install folder | left behind by rc.1; removed on start since `fix(windows): remove the data 0.x left…` (checked with a local build) |
+| Metadata sign-in after the upgrade | needed once (0.x kept that login in librespot's data); works |
+| Memory while playing | 198, 195, 199 MB private working set, 10 processes (target ≤ 350) |
+| Flyout and media keys | "LightSound" with icon, title, artist, cover; next and play/pause keys work; one SMTC session |
+| Single instance | second launch shows the window, one process |
+| Close to tray, tray Show | works; page hidden/visible as described in section 4 (local build) |
+| Rename and restart | app restarts itself; Spotify lists the new name |
+| Update | local rc.0 build (test key, feed on the host) → CI rc.1 installer: button appears, passive install, app restarts signed in, one entry |
+| GitHub links in `latest.json` | API asset URLs download without auth with the updater's `Accept: application/octet-stream` |
+| Uninstall | removes the app, shortcuts and entry; keeps settings, Credential Manager entries and the WebView2 profile |
+| Not checked | Windows 10; the no-Widevine message on a real WebView2 without Widevine; MSI 0.x upgrade |
