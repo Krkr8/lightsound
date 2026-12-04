@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-token-access"
+description = "Enables the token_access command without any pre-configured scope."
+commands.allow = ["token_access"]
+
+[[permission]]
+identifier = "deny-token-access"
+description = "Denies the token_access command without any pre-configured scope."
+commands.deny = ["token_access"]

@@ -2,6 +2,9 @@
 //! this crate only does what a page can't: the app identity, one instance, and (in later
 //! modules) tokens, sign-in, the settings file, the tray and the media flyout.
 
+mod signin;
+mod tokens;
+
 use tauri::Manager;
 
 /// Must match `identifier` in tauri.conf.json: the Start menu shortcut carries the same
@@ -34,6 +37,16 @@ pub fn run() {
     tauri::Builder::default()
         // First, so a second launch exits before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
+        .plugin(tauri_plugin_opener::init())
+        .manage(tokens::Tokens::new(Box::new(tokens::KeyringVault)))
+        .manage(signin::SignIn::default())
+        .invoke_handler(tauri::generate_handler![
+            tokens::token_get,
+            tokens::token_access,
+            tokens::token_clear,
+            signin::sign_in,
+            signin::sign_in_cancel,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running LightSound");
 }
