@@ -94,7 +94,7 @@ type Init = NonNullable<ReturnType<typeof metadataFor>>;
 /**
  * A media session that lives in Spotify's player iframe. Chromium shows the session of the frame
  * that plays the audio, which is that iframe, not this page. The main process injects a small
- * script there (electron/mediaShim.ts); this side sends it the state and receives its buttons.
+ * script there (core/mediaShim.ts); this side sends it the state and receives its buttons.
  * Pass it to installMediaSession with `makeMetadata: plainMetadata`.
  */
 export class SdkFrameSession implements MediaSessionLike {

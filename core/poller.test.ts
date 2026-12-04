@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Poller, nextPollDelay } from "./poller";
 import type { PlayerState } from "./models";
-import type { Runtime } from "../commands";
+import type { Runtime } from "./commands";
 
 const base = { visible: true, localPlaying: false, burstUntil: 0, blockedUntil: null, now: 1000 };
 

@@ -2,7 +2,7 @@ import { app } from "electron";
 import { autoUpdater } from "electron-updater";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { detectPackageKind, hasPrivilegeTool, type UpdateBackend } from "./core/updater";
+import { detectPackageKind, hasPrivilegeTool, type UpdateBackend } from "../core/updater";
 
 export const canElevate = () => hasPrivilegeTool(process.env.PATH, existsSync);
 

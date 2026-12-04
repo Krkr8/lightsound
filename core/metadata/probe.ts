@@ -5,7 +5,7 @@
  * artist and one playlist from spclient and writes the raw responses next to the token cache.
  *
  * Run (bundle first, the repo has no TS runner):
- *   npx esbuild electron/core/metadata/probe.ts --bundle --platform=node --outfile=<dir>/probe.cjs
+ *   npx esbuild core/metadata/probe.ts --bundle --platform=node --outfile=<dir>/probe.cjs
  *   node <dir>/probe.cjs <outDir> <artistId> <playlistId> [<playlistId> ...]
  *
  * Request shapes, recorded 2026-12-01. All three answered 200 with only the Authorization header

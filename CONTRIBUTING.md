@@ -44,7 +44,7 @@ npm run check       # Svelte and TypeScript type checks
 
 `tools/measure-memory.py` measures the app's memory (run `--help` for the options). A change
 that adds background Spotify requests has to fit the budget of about 150 an hour; the poller and
-its intervals are in `electron/core/poller.ts`. To count them, start the app with
+its intervals are in `core/poller.ts`. To count them, start the app with
 `LIGHTSOUND_LOG_BUDGET=1`: every minute it prints the automatic and user-triggered Web API calls
 of the last hour. Each signed-in launch spends some of your Client ID's daily quota, so keep
 launches few.

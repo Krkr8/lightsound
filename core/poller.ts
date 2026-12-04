@@ -1,5 +1,5 @@
 import { toPlayerState, type CurrentPlayback, type PlayerState } from "./models";
-import type { Runtime } from "../commands";
+import type { Runtime } from "./commands";
 
 export const IDLE_MS = 45_000;
 export const PLAYING_MS = 60_000;

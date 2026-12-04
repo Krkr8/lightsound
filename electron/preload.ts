@@ -1,4 +1,4 @@
-import { fromEnvelope, type Envelope } from "./bridge";
+import { fromEnvelope, type Envelope } from "../core/bridge";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 // Exactly the window.lightsound shape; no raw ipcRenderer is exposed.

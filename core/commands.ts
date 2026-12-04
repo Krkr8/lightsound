@@ -1,15 +1,15 @@
 import type { BrowserWindow } from "electron";
-import type { SignInOptions } from "./core/auth";
-import { cleanDeviceName, type SettingsStore } from "./core/settings";
-import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./core/auth";
-import { ApiError, playBody, volumePercent, type WebApi } from "./core/webapi";
-import { playlistSource, type MetadataClient } from "./core/metadata/client";
-import { playlistItemTrack, type PlayerState } from "./core/models";
-import type { TokenKind } from "./core/tokens";
-import type { Token } from "./core/types";
-import type { LyricsClient } from "./core/lyrics";
-import type { Updater } from "./core/updater";
-import { APP_NAME, chooseTarget, validateClientId } from "./core/target";
+import type { SignInOptions } from "./auth";
+import { cleanDeviceName, type SettingsStore } from "./settings";
+import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
+import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
+import { playlistSource, type MetadataClient } from "./metadata/client";
+import { playlistItemTrack, type PlayerState } from "./models";
+import type { TokenKind } from "./tokens";
+import type { Token } from "./types";
+import type { LyricsClient } from "./lyrics";
+import type { Updater } from "./updater";
+import { APP_NAME, chooseTarget, validateClientId } from "./target";
 
 /** Tracks one browser sign-in at a time so `cancel_login` can stop it. */
 export class LoginGate {

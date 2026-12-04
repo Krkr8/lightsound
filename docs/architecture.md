@@ -24,8 +24,9 @@ media keys, the tray icon and updates.
   the Web API directly: every action is a command (`src/lib/ipc.ts` lists them all), and the
   main process pushes updates back as events. In a plain browser, `preview.html` swaps the
   transport for made-up data.
-- **Main process (`electron/`).** `main.ts` wires everything up at startup. `commands.ts` holds
-  the command registry, `bridge.ts` dispatches calls to it, and `preload.ts` exposes
+- **Main process (`electron/` and `core/`).** `electron/main.ts` wires everything up at
+  startup. `core/commands.ts` holds the command registry, `core/bridge.ts` dispatches calls
+  to it, and `preload.ts` exposes
   `window.lightsound.invoke` and `.listen` to the page, and nothing else.
 
 | Module | Job |
@@ -38,10 +39,10 @@ media keys, the tray icon and updates.
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
 | `core/settings.ts` | `settings.json` in the config folder. |
 | `core/migrate.ts` | One-time move of the 0.x sign-in. |
-| `core/updater.ts`, `updater-backend.ts` | Update checks and installs on top of electron-updater. |
-| `server.ts` | The static server for the interface, with its Content-Security-Policy. |
-| `security.ts` | Permission and navigation rules. |
-| `tray.ts` | Tray icon and close-to-tray. |
+| `core/updater.ts`, `electron/updater-backend.ts` | Update checks and installs on top of electron-updater. |
+| `electron/server.ts` | The static server for the interface, with its Content-Security-Policy. |
+| `electron/security.ts` | Permission and navigation rules. |
+| `electron/tray.ts` | Tray icon and close-to-tray. |
 
 ## Security
 
@@ -112,7 +113,7 @@ the settings.
 Chromium exposes a Media Session as MPRIS, so media keys and the desktop's media widget work
 without a native module. Chromium shows the session of the frame that plays the audio, which is
 the SDK's own iframe on `sdk.scdn.co`. The main process injects a small script into that frame
-(`electron/mediaShim.ts`); the interface sends it the title, artist, album, cover and position,
+(`core/mediaShim.ts`); the interface sends it the title, artist, album, cover and position,
 and it hands the widget's buttons (play, pause, stop, next, previous, seek) back to the
 interface, which runs them as normal commands, so they also control another device.
 

@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { dispatch } from "./bridge";
 import { registry, type Ctx } from "./commands";
-import { Budget } from "./core/budget";
-import { ApiError, WebApi } from "./core/webapi";
-import { DEFAULT_SETTINGS, type Settings } from "./core/settings";
-import type { Token } from "./core/types";
+import { Budget } from "./budget";
+import { ApiError, WebApi } from "./webapi";
+import { DEFAULT_SETTINGS, type Settings } from "./settings";
+import type { Token } from "./types";
 
 const metaTrack = { id: "m", name: "From metadata", uri: "spotify:track:m" };
 const goodToken: Token = { access: "a", refresh: "r", expiresAt: 9e9, scopes: ["streaming", "user-read-email", "user-read-private"] };
