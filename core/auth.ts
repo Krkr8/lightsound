@@ -1,6 +1,5 @@
-import { errors, newPkce, OAuthError, randomString, TOKEN_URL, authorizeUrl, waitForCode } from "./oauth";
-import type { TokenKind, TokenStore } from "./tokens";
-import type { Token } from "./types";
+import { errors, OAuthError, TOKEN_URL } from "./oauth";
+import type { Token, TokenKind, TokenStorage } from "./types";
 
 export const REDIRECT_PORT = 8989;
 export const REDIRECT_CALLBACK = `http://127.0.0.1:${REDIRECT_PORT}/callback`;
@@ -57,7 +56,7 @@ export function mapTokenError(status: number, body: string): OAuthError {
   return errors.http(`token endpoint returned ${status}`);
 }
 
-async function tokenRequest(
+export async function tokenRequest(
   form: Record<string, string>,
   oldRefresh: string | null,
   oldScopes: string[],
@@ -108,39 +107,6 @@ export interface SignInOptions {
   fetch?: Fetch;
 }
 
-/** Browser OAuth with PKCE: opens consent, waits up to 3 minutes for the redirect, swaps the code. */
-export async function signIn(opts: SignInOptions): Promise<Token> {
-  const port = opts.port ?? REDIRECT_PORT;
-  const redirect = `http://127.0.0.1:${port}${opts.redirectPath}`;
-  const pkce = newPkce();
-  const state = randomString(16);
-  const url = authorizeUrl(opts.clientId, redirect, opts.scopes, pkce.challenge, state);
-  // The browser opens only once the port is bound, so a busy port is reported first.
-  const code = await waitForCode({
-    port,
-    path: opts.redirectPath,
-    state,
-    timeoutMs: opts.timeoutMs ?? 180_000,
-    cancel: opts.cancel,
-    onListening: () => {
-      opts.open(url).catch(() => console.warn("could not open the browser for sign-in"));
-    },
-  });
-  return tokenRequest(
-    {
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirect,
-      client_id: opts.clientId,
-      code_verifier: pkce.verifier,
-    },
-    null,
-    [],
-    opts.fetch ?? fetch,
-    nowSecs(),
-  );
-}
-
 export class NotSignedInError extends Error {
   constructor() {
     super("Not signed in.");
@@ -154,7 +120,7 @@ export class Auth {
   private revoked: Array<(kind: TokenKind) => void> = [];
 
   constructor(
-    private readonly store: TokenStore,
+    private readonly store: TokenStorage,
     private readonly clientId: (kind: TokenKind) => string | null,
     private readonly f: Fetch = fetch,
     private readonly now: () => number = nowSecs,

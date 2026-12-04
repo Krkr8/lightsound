@@ -1,7 +1,3 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-
 /** Keys are the 0.x JSON keys (snake_case) so 0.x and 1.0 read the same file. */
 export interface Settings {
   /** The user's own Spotify Web API Client ID. */
@@ -50,11 +46,6 @@ export function cleanDeviceName(raw: string): CleanName {
   return { ok: true, value: name };
 }
 
-/** Default base: `$XDG_CONFIG_HOME` or `~/.config`. */
-export function defaultConfigBase(): string {
-  return process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-}
-
 function parse(text: string): Settings {
   let raw: unknown;
   try {
@@ -73,38 +64,30 @@ function parse(text: string): Settings {
   return out as unknown as Settings;
 }
 
+/** Where the JSON text lives: a file on Linux (electron/settingsFile.ts), Rust commands on Windows. */
+export interface SettingsIo {
+  /** The stored text, or null when there is none yet. */
+  read(): string | null;
+  write(text: string): void;
+}
+
 export class SettingsStore {
-  private readonly path: string;
   private cache: Settings | null = null;
 
-  constructor(configBase: string = defaultConfigBase()) {
-    this.path = join(configBase, "lightsound", "settings.json");
-  }
-
-  settingsPath(): string {
-    return this.path;
-  }
+  constructor(private readonly io: SettingsIo) {}
 
   get(): Settings {
     if (!this.cache) {
-      let text = "";
-      try {
-        text = readFileSync(this.path, "utf8");
-      } catch {
-        /* missing: defaults */
-      }
+      const text = this.io.read();
       this.cache = text ? parse(text) : { ...DEFAULT_SETTINGS };
     }
     return { ...this.cache };
   }
 
-  /** Merges the patch and writes atomically (temp file, then rename). */
+  /** Merges the patch and writes the whole file. */
   update(patch: Partial<Settings>): Settings {
     const next: Settings = { ...this.get(), ...patch };
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(next, null, 2));
-    renameSync(tmp, this.path);
+    this.io.write(JSON.stringify(next, null, 2));
     this.cache = next;
     return { ...next };
   }

@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import type { SettingsStore } from "./settings";
-import type { Token } from "./types";
+import type { SettingsStore } from "../core/settings";
+import type { Token } from "../core/types";
 
 export interface MigrateIo {
   /** Runs `secret-tool`; resolves null when it finds nothing. */

@@ -5,7 +5,7 @@
  * artist and one playlist from spclient and writes the raw responses next to the token cache.
  *
  * Run (bundle first, the repo has no TS runner):
- *   npx esbuild core/metadata/probe.ts --bundle --platform=node --outfile=<dir>/probe.cjs
+ *   npx esbuild tools/metadata-probe.ts --bundle --platform=node --outfile=<dir>/probe.cjs
  *   node <dir>/probe.cjs <outDir> <artistId> <playlistId> [<playlistId> ...]
  *
  * Request shapes, recorded 2026-12-01. All three answered 200 with only the Authorization header
@@ -25,9 +25,10 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { METADATA_CLIENT_ID, METADATA_SCOPES, signIn } from "../auth";
-import type { Token } from "../types";
-import { idToGid } from "./client";
+import { METADATA_CLIENT_ID, METADATA_SCOPES } from "../core/auth";
+import { signIn } from "../electron/signIn";
+import type { Token } from "../core/types";
+import { idToGid } from "../core/metadata/client";
 
 async function token(dir: string): Promise<Token> {
   const cache = join(dir, "metadata-token.json");

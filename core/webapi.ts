@@ -2,7 +2,7 @@
 import { Budget } from "./budget";
 import * as m from "./models";
 import { OAuthError } from "./oauth";
-import type { TokenKind } from "./tokens";
+import type { TokenKind } from "./types";
 
 const BASE = "https://api.spotify.com/v1";
 /** A Retry-After above this many seconds is treated as a quota block, not a pause. */

@@ -29,16 +29,20 @@ media keys, the tray icon and updates.
   to it, and `preload.ts` exposes
   `window.lightsound.invoke` and `.listen` to the page, and nothing else.
 
+`core/` holds everything that doesn't need Node or Electron (a test enforces it), so the
+Windows build can run the same code in its page; `electron/` adds what Linux needs on top.
+
 | Module | Job |
 |---|---|
 | `core/webapi.ts` | Spotify Web API client: requests, retries, response models. |
-| `core/auth.ts`, `core/oauth.ts` | OAuth with PKCE and the one-shot local callback server. |
-| `core/tokens.ts` | Token store, encrypted with the desktop keyring. |
+| `core/auth.ts`, `core/oauth.ts` | Token refresh, scopes, authorize URLs and callback parsing (shared). |
+| `electron/signIn.ts`, `electron/oauthServer.ts` | PKCE sign-in and the one-shot local callback server (Linux). |
+| `electron/tokens.ts` | Token store, encrypted with the desktop keyring. |
 | `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
-| `core/settings.ts` | `settings.json` in the config folder. |
-| `core/migrate.ts` | One-time move of the 0.x sign-in. |
+| `core/settings.ts`, `electron/settingsFile.ts` | Settings model (shared) and `settings.json` in the config folder (Linux). |
+| `electron/migrate.ts` | One-time move of the 0.x sign-in. |
 | `core/updater.ts`, `electron/updater-backend.ts` | Update checks and installs on top of electron-updater. |
 | `electron/server.ts` | The static server for the interface, with its Content-Security-Policy. |
 | `electron/security.ts` | Permission and navigation rules. |

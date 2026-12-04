@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Cipher, TokenStore } from "./tokens";
-import type { Token } from "./types";
+import type { Token } from "../core/types";
 
 let dir: string;
 beforeEach(() => {

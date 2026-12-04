@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Token } from "./types";
+import type { Token, TokenKind, TokenStorage } from "../core/types";
 
-export type TokenKind = "webapi" | "metadata";
+export type { TokenKind };
 
 /** The encryption the store needs; Electron's `safeStorage` in the app, a stub in tests. */
 export interface Cipher {

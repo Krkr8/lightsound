@@ -11,19 +11,21 @@ import { SDK_ORIGIN, mediaShim } from "../core/mediaShim";
 import { LoginGate, registry, type Ctx, type Runtime } from "../core/commands";
 import { startServer } from "./server";
 import { SettingsStore } from "../core/settings";
-import { TokenStore } from "../core/tokens";
-import { Auth, METADATA_CLIENT_ID, signIn } from "../core/auth";
+import { fileSettingsIo, settingsFilePath } from "./settingsFile";
+import { TokenStore } from "./tokens";
+import { Auth, METADATA_CLIENT_ID } from "../core/auth";
+import { signIn } from "./signIn";
 import { Budget } from "../core/budget";
 import { Poller } from "../core/poller";
 import { WebApi } from "../core/webapi";
 import { Updater, inertBackend } from "../core/updater";
 import { canElevate, electronUpdaterBackend } from "./updater-backend";
 import { createTray, showWindow } from "./tray";
-import { migrateFromLegacy, type MigrateIo } from "../core/migrate";
+import { migrateFromLegacy, type MigrateIo } from "./migrate";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
-const settings = new SettingsStore();
+const settings = new SettingsStore(fileSettingsIo(settingsFilePath()));
 const noEncryption = { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => "" };
 const electronCipher = {
   isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -88,9 +90,6 @@ const poller = new Poller({ api, runtime, emit, budget });
 const ctx: Ctx = {
   emit,
   settings,
-  get window() {
-    return win;
-  },
   api,
   auth,
   tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },

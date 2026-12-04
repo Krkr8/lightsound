@@ -36,7 +36,6 @@ function fake(
   const ctx = {
     emit: (e: string, p: unknown) => void events.push([e, p]),
     settings: { get: () => ({ ...settings }), update: (p: Partial<Settings>) => (settings = { ...settings, ...p }) },
-    window: null,
     api,
     auth: { accessToken: vi.fn(async () => "tok") },
     tokens: {

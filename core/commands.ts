@@ -1,12 +1,10 @@
-import type { BrowserWindow } from "electron";
 import type { SignInOptions } from "./auth";
 import { cleanDeviceName, type SettingsStore } from "./settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
 import { playlistItemTrack, type PlayerState } from "./models";
-import type { TokenKind } from "./tokens";
-import type { Token } from "./types";
+import type { Token, TokenKind } from "./types";
 import type { LyricsClient } from "./lyrics";
 import type { Updater } from "./updater";
 import { APP_NAME, chooseTarget, validateClientId } from "./target";
@@ -40,7 +38,6 @@ export interface Runtime {
 export interface Ctx {
   emit(event: string, payload: unknown): void;
   settings: Pick<SettingsStore, "get" | "update">;
-  window: BrowserWindow | null;
   api: WebApi;
   auth: { accessToken(kind: TokenKind, force?: boolean): Promise<string> };
   tokens: { load(kind: TokenKind): Token | null; save(kind: TokenKind, t: Token): void; clear(kind?: TokenKind): void };

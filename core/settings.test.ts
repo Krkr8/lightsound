@@ -1,48 +1,50 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanDeviceName, DEFAULT_SETTINGS, MAX_DEVICE_NAME, SettingsStore } from "./settings";
+import { describe, expect, it, vi } from "vitest";
+import { cleanDeviceName, DEFAULT_SETTINGS, MAX_DEVICE_NAME, SettingsStore, type SettingsIo } from "./settings";
 
-let base: string;
-beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), "ls-settings-"));
-});
-afterEach(() => rmSync(base, { recursive: true, force: true }));
+function memoryIo(text: string | null = null) {
+  const io = { text, read: () => io.text, write: vi.fn((t: string) => void (io.text = t)) };
+  return io satisfies SettingsIo;
+}
 
 describe("SettingsStore", () => {
   it("missing file gives defaults", () => {
-    const s = new SettingsStore(base);
+    const s = new SettingsStore(memoryIo(null));
     expect(s.get()).toEqual(DEFAULT_SETTINGS);
     expect(s.get().bitrate).toBe(320);
-    expect(s.settingsPath()).toBe(join(base, "lightsound", "settings.json"));
   });
 
-  it("roundtrip", () => {
-    new SettingsStore(base).update({ client_id: "abc", bitrate: 160 });
-    const again = new SettingsStore(base).get();
-    expect(again).toEqual({ ...DEFAULT_SETTINGS, client_id: "abc", bitrate: 160 });
-    expect(readdirSync(join(base, "lightsound"))).toEqual(["settings.json"]);
-  });
-
-  it("corrupt file gives defaults", () => {
-    mkdirSync(join(base, "lightsound"));
-    writeFileSync(join(base, "lightsound", "settings.json"), "{ not json");
-    expect(new SettingsStore(base).get()).toEqual(DEFAULT_SETTINGS);
+  it("empty or invalid JSON gives defaults", () => {
+    for (const text of ["", "{", "{ not json", "[]", "null", "42"]) {
+      expect(new SettingsStore(memoryIo(text)).get()).toEqual(DEFAULT_SETTINGS);
+    }
   });
 
   it("partial file fills defaults", () => {
-    mkdirSync(join(base, "lightsound"));
-    writeFileSync(join(base, "lightsound", "settings.json"), '{"bitrate":96}');
-    const s = new SettingsStore(base).get();
+    const s = new SettingsStore(memoryIo('{"bitrate":96}')).get();
     expect(s.bitrate).toBe(96);
     expect(s.cache_size_mb).toBe(1024);
     expect(s.engine).toBe("browser");
   });
 
-  it("keeps 0.x snake_case keys on disk", () => {
-    new SettingsStore(base).update({ device_name: "Desk" });
-    const raw = JSON.parse(readFileSync(join(base, "lightsound", "settings.json"), "utf8"));
+  it("wrong types fall back per key", () => {
+    const s = new SettingsStore(memoryIo('{"bitrate":"loud","client_id":5,"device_name":"Desk"}')).get();
+    expect(s.bitrate).toBe(DEFAULT_SETTINGS.bitrate);
+    expect(s.client_id).toBeNull();
+    expect(s.device_name).toBe("Desk");
+  });
+
+  it("update merges and writes once", () => {
+    const io = memoryIo('{"bitrate":96}');
+    const s = new SettingsStore(io);
+    expect(s.update({ client_id: "abc" })).toEqual({ ...DEFAULT_SETTINGS, bitrate: 96, client_id: "abc" });
+    expect(io.write).toHaveBeenCalledTimes(1);
+    expect(new SettingsStore(io).get()).toEqual({ ...DEFAULT_SETTINGS, bitrate: 96, client_id: "abc" });
+  });
+
+  it("keeps 0.x snake_case keys", () => {
+    const io = memoryIo();
+    new SettingsStore(io).update({ device_name: "Desk" });
+    const raw = JSON.parse(io.text ?? "");
     expect(raw.device_name).toBe("Desk");
     expect(raw.cache_size_mb).toBe(1024);
     expect(raw.volume).toBe(32767);
