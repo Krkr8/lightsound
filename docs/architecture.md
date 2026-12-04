@@ -98,14 +98,23 @@ sign-in screen.
 
 The SDK (`src/lib/sdk.ts`) runs in the interface page, asks the main process for a current
 access token, and shows up in Spotify as a Connect device named **LightSound**. It reports its
-state directly to the interface's player store. Play, pause, skip, seek, shuffle and repeat
-are Web API calls aimed at that device. Volume is set on the SDK player itself; the slider
-follows a curve (`gain = position^1.66`) so its middle sounds about half as loud. Renaming the
-device disconnects the SDK player and creates a new one under the new name, with no restart.
+state directly to the interface's player store. While this computer is the active device,
+play, pause, skip, seek and volume go straight to the SDK player and cost no Web API call.
+Starting an album, playlist or song, shuffle and repeat are Web API calls aimed at this device,
+and every control goes through the Web API when another device is playing. The volume slider
+follows a curve (`gain = position^1.66`) so its middle sounds about half as loud.
 
-Chromium exposes the page's Media Session as MPRIS, so the interface sets
-`navigator.mediaSession` metadata and handlers, and media keys and the desktop's media widget
-work without a native module.
+Renaming the device restarts LightSound: a second SDK player in the same page registers the new
+name with Spotify but never becomes playable. The app disconnects its player, relaunches itself
+(without `CHROME_DESKTOP`, so the new process keeps the sandbox), and the volume comes back from
+the settings.
+
+Chromium exposes a Media Session as MPRIS, so media keys and the desktop's media widget work
+without a native module. Chromium shows the session of the frame that plays the audio, which is
+the SDK's own iframe on `sdk.scdn.co`. The main process injects a small script into that frame
+(`electron/mediaShim.ts`); the interface sends it the title, artist, album, cover and position,
+and it hands the widget's buttons (play, pause, stop, next, previous, seek) back to the
+interface, which runs them as normal commands, so they also control another device.
 
 ## Other devices and the request budget
 
@@ -118,12 +127,13 @@ controls go to that device.
 | Window visible, nothing playing here | 45 s |
 | This computer is playing | 60 s |
 | One minute after the Devices panel opens or playback moves | 5 s |
-| Window hidden, nothing playing | paused |
+| Window hidden or minimized, nothing playing | paused |
 
 The target is about 150 automatic Web API calls an hour in steady use, counting the poller, the
 heart check on each new track, the Devices panel while it's open, and token refreshes. Calls you
 trigger by browsing or searching don't count. All Web API traffic goes through the main process,
-which counts calls per hour for a debug log. On a 429 response the app reads `Retry-After`,
+which counts calls per hour; start the app with `LIGHTSOUND_LOG_BUDGET=1` to print that count
+every minute. On a 429 response the app reads `Retry-After`,
 shows "Spotify is limiting requests until HH:MM" once, and stops automatic calls until then.
 
 ## Library and pages
@@ -176,6 +186,18 @@ has focus.
 
 `tools/measure-memory.py` starts the app, waits for the "player engine ready" log line, sums
 the proportional set size of every process grouped by Electron's process type, quits the app,
-and reports how much memory that freed. A spike with the real interface measured about
-390–400 MB idle, against about 700 MB for the 0.x version, which ran a window and a hidden
-browser. Final numbers for 1.0 will replace these.
+and reports how much memory that freed. With `--pid` it samples an app that's already running
+instead (for example while you browse or play), and it also reports CPU time per process type.
+Its tests run with `python3 -m unittest discover -s tools -p 'test_*.py'`. LightSound 1.0, installed from the rpm, signed in and
+idle for 60 seconds, measured about 413 MB over three runs (406–418 MB). The 0.x version, which
+ran a window and a hidden browser, used about 700 MB.
+
+| Process type | Idle (MB) |
+|---|---|
+| main | 114 |
+| renderer ×2 (the interface and Spotify's player frame) | 100 |
+| widevine-cdm | 90 |
+| gpu | 61 |
+| network | 28 |
+| zygote ×3 | 25 |
+| **Total** | **413** |

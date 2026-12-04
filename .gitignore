@@ -9,3 +9,5 @@ release/
 *.local
 .DS_Store
 vite.config.ts.timestamp-*
+__pycache__/
+.pytest_cache/

@@ -17,7 +17,7 @@ const track: PlayerState = {
 };
 
 function setup(state: PlayerState) {
-  const handlers: Record<string, (d?: { seekTime?: number }) => void> = {};
+  const handlers: Record<string, (d?: { seekTime?: number; seekOffset?: number }) => void> = {};
   const session: MediaSessionLike = {
     metadata: null,
     playbackState: "none",
@@ -62,6 +62,24 @@ test("handlers call the player actions", () => {
   expect(api.next).toHaveBeenCalled();
   expect(api.prev).toHaveBeenCalled();
   expect(api.seek).toHaveBeenCalledWith(12500);
+});
+
+test("stop pauses, and seeking forward or back steps within the track", () => {
+  const { handlers, api, cur } = setup(track); // playing at 5 s of 200 s, clock at 0
+  handlers.stop();
+  expect(api.togglePlay).toHaveBeenCalledTimes(1);
+  cur.state = { ...track, playing: false };
+  handlers.stop(); // already paused: no-op
+  expect(api.togglePlay).toHaveBeenCalledTimes(1);
+  handlers.seekforward({});
+  expect(api.seek).toHaveBeenLastCalledWith(15000); // the 10 s default step
+  handlers.seekbackward({ seekOffset: 3 });
+  expect(api.seek).toHaveBeenLastCalledWith(2000);
+  handlers.seekbackward({}); // clamped at the start
+  expect(api.seek).toHaveBeenLastCalledWith(0);
+  cur.state = { ...track, positionMs: 195000 };
+  handlers.seekforward({ seekOffset: 30 }); // clamped at the end
+  expect(api.seek).toHaveBeenLastCalledWith(200000);
 });
 
 test("handlers do nothing without a track", () => {
@@ -119,6 +137,23 @@ describe("SdkFrameSession", () => {
     expect(seek).toHaveBeenCalledWith({ seekTime: 42 });
   });
 
+  it("passes stop and stepped seeks through with their offset", () => {
+    const { s, frame } = setup();
+    const stop = vi.fn();
+    const fwd = vi.fn();
+    const back = vi.fn();
+    s.setActionHandler("stop", stop);
+    s.setActionHandler("seekforward", fwd);
+    s.setActionHandler("seekbackward", back);
+    const send = (m: Record<string, unknown>) => s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { lightsound: true, kind: "media-action", ...m } });
+    send({ action: "stop" });
+    send({ action: "seekforward", seekOffset: 5 });
+    send({ action: "seekbackward", seekOffset: Infinity });
+    expect(stop).toHaveBeenCalledWith({});
+    expect(fwd).toHaveBeenCalledWith({ seekOffset: 5 });
+    expect(back).toHaveBeenCalledWith({});
+  });
+
   it("ignores messages from other origins, other windows and unknown actions", () => {
     const { s, frame } = setup();
     const play = vi.fn();
@@ -127,10 +162,10 @@ describe("SdkFrameSession", () => {
     s.onMessage({ origin: "https://evil.example", source: frame, data });
     s.onMessage({ origin: SDK_ORIGIN, source: {} as Window, data });
     // A handler registered under an action outside the allow-list is still never run.
-    const stop = vi.fn();
-    s.setActionHandler("stop" as "play", stop);
-    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { ...data, action: "stop" } });
+    const skip = vi.fn();
+    s.setActionHandler("skipad" as "play", skip);
+    s.onMessage({ origin: SDK_ORIGIN, source: frame, data: { ...data, action: "skipad" } });
     expect(play).not.toHaveBeenCalled();
-    expect(stop).not.toHaveBeenCalled();
+    expect(skip).not.toHaveBeenCalled();
   });
 });

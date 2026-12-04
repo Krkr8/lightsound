@@ -169,7 +169,7 @@ export const api = {
   /** groups: comma list of album,single,compilation,appears_on */
   artistAlbums: (id: string, groups: string, offset = 0) =>
     invoke<Paging<AlbumSummary>>("artist_albums", { id, groups, offset }),
-  /** Via librespot metadata (the Web API endpoint was removed). Needs playback connected. */
+  /** From Spotify's metadata service (the Web API endpoint was removed). Needs the optional details sign-in. */
   artistTopTracks: (id: string) => invoke<Track[]>("artist_top_tracks", { id }),
   recentlyPlayed: () => invoke<PlayHistory[]>("recently_played"),
   topArtists: () => invoke<Artist[]>("top_artists"),
