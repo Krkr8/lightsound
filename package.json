@@ -28,7 +28,11 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/plugin-http": "^2.10.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.6",
     "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",

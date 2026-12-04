@@ -7,4 +7,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import App from "./App.svelte";
 
+// Windows (Tauri): the backend runs in this page; on Linux the Electron preload provides it.
+if ("__TAURI_INTERNALS__" in window) await (await import("./platform/tauri")).install();
+
 mount(App, { target: document.getElementById("app")! });

@@ -41,6 +41,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_http::init())
         .manage(tokens::Tokens::new(Box::new(tokens::KeyringVault)))
         .manage(signin::SignIn::default())
         .invoke_handler(tauri::generate_handler![

@@ -14,6 +14,38 @@
     "allow-sign-in-cancel",
     "allow-settings-read",
     "allow-settings-write",
-    "process:allow-restart"
+    "process:allow-restart",
+    "core:window:allow-set-fullscreen",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        }
+      ]
+    },
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "https://api.spotify.com/*"
+        },
+        {
+          "url": "https://spclient.wg.spotify.com/*"
+        },
+        {
+          "url": "https://accounts.spotify.com/*"
+        },
+        {
+          "url": "https://lrclib.net/*"
+        },
+        {
+          "url": "https://i.scdn.co/*"
+        }
+      ]
+    }
   ]
 }

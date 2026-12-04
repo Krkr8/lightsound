@@ -200,7 +200,7 @@ impl Tokens {
 
     /// A usable access token, refreshed when within 60 s of expiry or when `force` is set
     /// (after a 401). A revoked refresh token clears the entry.
-    pub async fn access<F, Fut>(&self, kind: Kind, force: bool, now: i64, refresh: F) -> Result<String, AuthError>
+    pub async fn access<F, Fut>(&self, kind: Kind, force: bool, now: i64, refresh: F) -> Result<Token, AuthError>
     where
         F: FnOnce(Token) -> Fut,
         Fut: Future<Output = Result<Token, AuthError>>,
@@ -208,12 +208,12 @@ impl Tokens {
         let _one = self.locks[kind.index()].lock().await;
         let old = self.load(kind).ok_or_else(AuthError::not_signed_in)?;
         if !force && !old.needs_refresh(now) {
-            return Ok(old.access);
+            return Ok(old);
         }
         match refresh(old).await {
             Ok(t) => {
                 self.save(kind, &t)?;
-                Ok(t.access)
+                Ok(t)
             }
             Err(e) => {
                 if e.code == "revoked" {
@@ -316,10 +316,11 @@ pub async fn token_access(
     kind: String,
     client_id: String,
     force: bool,
-) -> Result<String, AuthError> {
+) -> Result<PublicToken, AuthError> {
     let kind = Kind::parse(&kind)?;
     check_client_id(&client_id)?;
-    tokens.access(kind, force, now_secs(), |old| refresh_token(client_id, old)).await
+    let t = tokens.access(kind, force, now_secs(), |old| refresh_token(client_id, old)).await?;
+    Ok(PublicToken::from(&t))
 }
 
 #[tauri::command]
@@ -407,7 +408,7 @@ mod tests {
     async fn fresh_token_is_returned_without_refresh() {
         let s = store_with(Kind::WebApi, &token(1000));
         let r = s.access(Kind::WebApi, false, 100, |_| async { panic!("no refresh expected") }).await;
-        assert_eq!(r.unwrap(), "a");
+        assert_eq!(r.unwrap().access, "a");
     }
 
     #[tokio::test]
@@ -419,7 +420,7 @@ mod tests {
                 Ok(Token { access: "a2".into(), refresh: "r2".into(), expires_at: 3700, scopes: old.scopes })
             })
             .await;
-        assert_eq!(r.unwrap(), "a2");
+        assert_eq!(r.unwrap().access, "a2");
         assert_eq!(s.load(Kind::WebApi).unwrap().refresh, "r2");
     }
 
@@ -429,7 +430,7 @@ mod tests {
         let r = s
             .access(Kind::WebApi, true, 100, |old| async move { Ok(Token { access: "a2".into(), ..old }) })
             .await;
-        assert_eq!(r.unwrap(), "a2");
+        assert_eq!(r.unwrap().access, "a2");
     }
 
     #[tokio::test]

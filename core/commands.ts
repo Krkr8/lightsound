@@ -52,7 +52,8 @@ export interface Ctx {
   /** Tells the poller whether this computer is playing. */
   setLocalPlaying(v: boolean): void;
   /** Browser sign-in; main supplies how to open the browser. */
-  signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel">): Promise<Token>;
+  /** `kind` says which entry the token is for (Windows stores it in Rust as part of sign-in). */
+  signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel"> & { kind: TokenKind }): Promise<Token>;
   login: LoginGate;
   updater: Pick<Updater, "check" | "install">;
   /**
@@ -130,7 +131,7 @@ function control(
 }
 
 async function signInWith(ctx: Ctx, kind: TokenKind, clientId: string, scopes: string[], redirectPath: "/callback" | "/login") {
-  const token = await ctx.signIn({ clientId, scopes, redirectPath, cancel: ctx.login.begin() });
+  const token = await ctx.signIn({ kind, clientId, scopes, redirectPath, cancel: ctx.login.begin() });
   ctx.tokens.save(kind, token);
 }
 
