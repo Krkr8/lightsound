@@ -19,4 +19,12 @@ describe("core", () => {
     );
     expect(offenders.map((f) => f.slice(root.length))).toEqual([]);
   });
+
+  it("core uses no Node globals", () => {
+    const root = new URL(".", import.meta.url).pathname;
+    const offenders = sources(root).filter((f) =>
+      /(?<![\w.])(Buffer|process|__dirname|__filename|require)\s*[.(]/.test(readFileSync(f, "utf8")),
+    );
+    expect(offenders.map((f) => f.slice(root.length))).toEqual([]);
+  });
 });

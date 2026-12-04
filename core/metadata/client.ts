@@ -33,10 +33,13 @@ export function idToGid(id: string): string {
   return n.toString(16).padStart(32, "0");
 }
 
+/** Bytes → lowercase hex (no Buffer: this also runs in the Windows app's page). */
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+
 /** 32 hex characters (or 16 bytes) → 22-character base-62 Spotify id. */
 export function gidToId(gid: string | Uint8Array): string {
-  const hex = typeof gid === "string" ? gid : Buffer.from(gid).toString("hex");
-  let n = BigInt(`0x${hex || "0"}`);
+  const h = typeof gid === "string" ? gid : hex(gid);
+  let n = BigInt(`0x${h || "0"}`);
   let s = "";
   while (n > 0n) {
     s = B62[Number(n % 62n)] + s;
@@ -44,8 +47,6 @@ export function gidToId(gid: string | Uint8Array): string {
   }
   return s.padStart(22, "0");
 }
-
-const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 /** Image.size → pixels, for covers that omit their width. */
 const SIZE_PX = [300, 64, 640, 1280];
