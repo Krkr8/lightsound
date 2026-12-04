@@ -35,7 +35,10 @@ LightSound is an independent project. It is not made, endorsed or supported by S
 
 You don't need a browser. On Linux, LightSound carries its own Chromium with Widevine, the
 component that plays protected audio; Widevine itself is downloaded the first time the app
-starts. On Windows it uses WebView2, which comes with Windows 11 and includes Widevine.
+starts. On Windows it uses Microsoft Edge WebView2, which includes Widevine. LightSound is
+tested on Windows 11, where WebView2 is built in. It may also work on Windows 10, which needs
+WebView2 too: most Windows 10 PCs already have it, and the installer downloads it if it's
+missing. Windows 10 hasn't been tested.
 
 ## Install
 
@@ -49,7 +52,8 @@ On Windows, download `LightSound_<version>_x64-setup.exe` from the same page and
 installs for your user only. The installer isn't code-signed, so SmartScreen may stop it: click
 **More info**, then **Run anyway**. Later versions arrive through the same update button.
 
-Linux and Windows on x86_64 are the supported platforms; macOS is not. There is no AppImage: it cannot carry the setuid
+Linux and Windows 11 on x86_64 are the supported platforms; Windows 10 may work but isn't
+tested, and macOS isn't supported. There is no AppImage: it cannot carry the setuid
 `chrome-sandbox` helper, so it would fail to start on distributions that restrict unprivileged
 user namespaces, such as Ubuntu 24.04 and later.
 
