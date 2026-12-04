@@ -9,6 +9,8 @@ mod signin;
 mod tokens;
 mod tray;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::Manager;
 
 /// Must match `identifier` in tauri.conf.json: the Start menu shortcut carries the same
@@ -27,9 +29,22 @@ fn set_app_user_model_id() {
 
 pub(crate) fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        let _ = w.as_ref().show();
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+/// Whether the main window was minimized at its last resize.
+static MINIMIZED: AtomicBool = AtomicBool::new(false);
+
+/// Close to tray. Hiding only the window leaves WebView2 treating the page as on screen; hiding
+/// the webview too makes the page `hidden`, so the poller rests while paused, as on Linux.
+fn hide_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+        let _ = w.as_ref().hide();
     }
 }
 
@@ -72,14 +87,24 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 let has_tray = window.app_handle().tray_by_id("main").is_some();
                 if has_tray && settings::close_to_tray_in(&settings::dir()) {
                     api.prevent_close();
-                    let _ = window.hide();
+                    hide_main(window.app_handle());
                 }
             }
+            // WebView2 also keeps a minimized page `visible`: hide the webview while minimized.
+            tauri::WindowEvent::Resized(_) => {
+                let minimized = window.is_minimized().unwrap_or(false);
+                if MINIMIZED.swap(minimized, Ordering::Relaxed) != minimized {
+                    if let Some(w) = window.app_handle().get_webview_window("main") {
+                        let _ = if minimized { w.as_ref().hide() } else { w.as_ref().show() };
+                    }
+                }
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running LightSound");
