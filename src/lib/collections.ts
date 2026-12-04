@@ -78,8 +78,8 @@ export function pickTopResult(results: SearchResults, q: string): TopResult | nu
   return null;
 }
 
-/** This computer's Connect device: the custom name if one is set, else "<APP_NAME>" (browser
- * engine) or "<APP_NAME> on <hostname>" (librespot). */
+/** This computer's Connect device: the custom name if one is set, else "<APP_NAME>". "<APP_NAME> on
+ * <hostname>" is the name 0.x's librespot engine used; it still counts so an old entry is recognised. */
 export function isOwnDevice(name: string, custom?: string | null): boolean {
   if (custom) return name === custom;
   return name === APP_NAME || name.startsWith(`${APP_NAME} on `);

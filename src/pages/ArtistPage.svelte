@@ -78,7 +78,7 @@
   function loadTop(current: string, gen: number) {
     top = null;
     topProblem = null;
-    // Popular songs come from librespot, which needs playback connected; that case is not an error.
+    // Popular songs come from the metadata service, which needs the optional details sign-in; that case is not an error.
     api.artistTopTracks(current).then(
       (t) => { if (gen === generation) top = t; },
       (e) => { if (gen === generation) topProblem = String(e).includes(NOT_CONNECTED) ? "offline" : String(e).replace(/^Error: /, ""); },

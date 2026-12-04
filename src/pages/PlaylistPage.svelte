@@ -35,7 +35,7 @@
       tracks = [...tracks, ...page.items];
       total = page.total;
       nextOffset = page.next ? page.offset + page.limit : null;
-      // The backend falls back to librespot for followed playlists; an empty first page for a playlist
+      // The backend falls back to the metadata service for followed playlists; an empty first page for a playlist
       // that has songs means neither route could list them.
       if (first && page.items.length === 0 && knownTotal(forId) > 0) restricted = NOT_LISTABLE;
     } catch (e) {

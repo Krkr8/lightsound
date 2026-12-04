@@ -1,7 +1,7 @@
 // Dev-only UI preview: `npm run dev`, then open http://127.0.0.1:1420/preview.html
-// Fakes the Rust backend with made-up data so the UI can be worked on without a Spotify account.
-// Query flags: ?onboarding (first-run screens), ?offline (librespot-backed calls fail as when playback
-// isn't connected), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency),
+// Fakes the main process with made-up data so the UI can be worked on without a Spotify account.
+// Query flags: ?onboarding (first-run screens), ?offline (calls that need the optional artist and
+// playlist details sign-in fail, as before it's done), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency),
 // ?engine=starting|error (player engine not ready), ?reconnect (library token predates the player),
 // ?noUpdate (already on the latest version), ?updateFails (the install step fails).
 import { installMockTransport } from "../lib/transport";
@@ -108,7 +108,7 @@ const playlistNames = ["Night drive", "Focus, no vocals", "Sunday kitchen", "Gym
 const playlists: PlaylistSummary[] = emptyAccount ? [] : playlistNames.map((name, i) => ({
   id: `pl${i}`, name, uri: `spotify:playlist:pl${i}`, description: i === 0 ? "Late roads and slow synths" : "",
   images: cover(i * 45),
-  // pl5 is followed, not owned: the Web API gives no `items` for it and the backend falls back to librespot.
+  // pl5 is followed, not owned: the Web API gives no `items` for it and the backend falls back to the metadata service.
   owner: i === 5 ? { id: "nora", display_name: "Nora Quill", uri: "spotify:user:nora" } : { id: "me", display_name: "Alex Rivera", uri: "spotify:user:me" },
   items: i === 5 ? null : { total: 14 + i * 3 },
 }));

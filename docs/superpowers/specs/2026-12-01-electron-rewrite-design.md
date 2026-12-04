@@ -106,8 +106,9 @@ Electron main process (Node, TypeScript)              Renderer (one sandboxed pa
   the existing preview mode (`preview.html` with made-up data) and its tests keep working.
 - **Player:** the SDK code from 0.x's `player.html` moves into the interface (`src/lib/sdk.ts`).
   It talks to the main process for its token and reports state directly to the interface's
-  player store, so there's no HTTP event loop and no hidden page. Renaming the device disconnects
-  the SDK player and creates a new one under the new name; no restart needed.
+  player store, so there's no HTTP event loop and no hidden page. Renaming the device restarts the
+  app under the new name. (The first plan, a second SDK player in the same page, registered the
+  name but never became playable; see the plan's Review Focus 5.)
 - **Security:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`. The preload
   only forwards whitelisted commands. Content-Security-Policy: scripts from `'self'` and
   `https://sdk.scdn.co`; images from Spotify's image hosts; connections to `'self'` and the

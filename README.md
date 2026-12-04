@@ -69,14 +69,14 @@ Apps in development mode share a daily request quota that Spotify doesn't publis
 out, Spotify refuses requests for many hours. LightSound keeps its own background requests to
 about 150 an hour (the 0.x version made about 720): it checks for playback on other devices
 every 45 seconds while the window is open and idle, every 60 seconds while this computer plays,
-and not at all while the window is hidden and nothing plays. If Spotify does limit requests, the
+and not at all while the window is hidden or minimized and nothing plays. If Spotify does limit requests, the
 app says "Spotify is limiting requests until HH:MM" and stops background requests until then.
 
 ## Memory
 
-The 0.x version ran a window plus a hidden browser. On 1.0 one Chromium does both. A
-measurement spike with the real interface showed about 390–400 MB for the whole app idle,
-against about 700 MB for 0.x. Final numbers come with the release; measure your own with
+The 0.x version ran a window plus a hidden browser. On 1.0 one Chromium does both. Signed in
+and idle, the whole app uses about 413 MB (all processes, proportional set size, median of three
+runs), against about 700 MB for 0.x. Measure your own with
 [`tools/measure-memory.py`](tools/measure-memory.py).
 
 ## Privacy
