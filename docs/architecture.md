@@ -186,7 +186,9 @@ has focus.
 
 `tools/measure-memory.py` starts the app, waits for the "player engine ready" log line, sums
 the proportional set size of every process grouped by Electron's process type, quits the app,
-and reports how much memory that freed. LightSound 1.0, installed from the rpm, signed in and
+and reports how much memory that freed. With `--pid` it samples an app that's already running
+instead (for example while you browse or play), and it also reports CPU time per process type.
+Its tests run with `python3 -m unittest discover -s tools -p 'test_*.py'`. LightSound 1.0, installed from the rpm, signed in and
 idle for 60 seconds, measured about 413 MB over three runs (406–418 MB). The 0.x version, which
 ran a window and a hidden browser, used about 700 MB.
 
