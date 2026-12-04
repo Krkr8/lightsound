@@ -21,6 +21,21 @@ quota, so keep one instance running while you test. For interface work you can s
 `npm run dev`, then open the `/preview.html` page of the dev server for the interface with
 made-up data.
 
+### Windows
+
+The Windows app needs Node.js 24, Rust (MSVC toolchain) and the Visual Studio C++ build tools
+with a Windows SDK.
+
+```sh
+npm ci --ignore-scripts   # the Windows app needs no Electron download
+npm run tauri dev         # run with the Vite dev server
+npm run dist:win          # build the NSIS installer (src-tauri/target/release/bundle/nsis/)
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+A local `dist:win` needs the updater signing key, which only CI has. Build without the updater
+files with `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
+
 [docs/architecture.md](docs/architecture.md) explains how the pieces fit together.
 
 ## Before you open a pull request
@@ -46,8 +61,11 @@ npm run check       # Svelte and TypeScript type checks
 that adds background Spotify requests has to fit the budget of about 150 an hour; the poller and
 its intervals are in `core/poller.ts`. To count them, start the app with
 `LIGHTSOUND_LOG_BUDGET=1`: every minute it prints the automatic and user-triggered Web API calls
-of the last hour. Each signed-in launch spends some of your Client ID's daily quota, so keep
-launches few.
+of the last hour. On Windows, set `localStorage["lightsound.logBudget"] = "1"` in the page
+(start the app with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set to the `additionalBrowserArgs`
+from `tauri.conf.json` plus `--remote-debugging-port=9222` to reach it), restart, and call
+`lightsoundBudget()` for the same numbers. Each signed-in launch spends some of your Client ID's
+daily quota, so keep launches few.
 
 ## Privacy
 

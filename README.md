@@ -2,7 +2,7 @@
 
 # LightSound
 
-A lightweight desktop player for your Spotify library, for Linux. It follows the layout of
+A lightweight desktop player for your Spotify library, for Linux and Windows. It follows the layout of
 Spotify's desktop app, with its own name, icon, colours and font (Poppins).
 
 LightSound is an independent project. It is not made, endorsed or supported by Spotify.
@@ -33,8 +33,9 @@ LightSound is an independent project. It is not made, endorsed or supported by S
 
   The [setup guide](docs/setup.md) walks through it, with fixes for common problems.
 
-You don't need a browser. LightSound carries its own Chromium with Widevine, the component that
-plays protected audio. Widevine itself is downloaded the first time the app starts.
+You don't need a browser. On Linux, LightSound carries its own Chromium with Widevine, the
+component that plays protected audio; Widevine itself is downloaded the first time the app
+starts. On Windows it uses WebView2, which comes with Windows 11 and includes Widevine.
 
 ## Install
 
@@ -44,13 +45,16 @@ manager (`sudo apt install ./light-sound_*.deb` or `sudo dnf install ./light-sou
 command is `lightsound`. Later versions arrive through the app's update button, which asks for
 your password to install the new package.
 
-Linux on x86_64 is the only platform for now. Windows and macOS need a signing service for
-Widevine and are not planned for 1.0. There is no AppImage: it cannot carry the setuid
+On Windows, download `LightSound_<version>_x64-setup.exe` from the same page and run it. It
+installs for your user only. The installer isn't code-signed, so SmartScreen may stop it: click
+**More info**, then **Run anyway**. Later versions arrive through the same update button.
+
+Linux and Windows on x86_64 are the supported platforms; macOS is not. There is no AppImage: it cannot carry the setuid
 `chrome-sandbox` helper, so it would fail to start on distributions that restrict unprivileged
 user namespaces, such as Ubuntu 24.04 and later.
 
-If you used LightSound 0.x, installing 1.0 replaces it. Your settings stay, and the app moves
-your Spotify sign-in over once. If that fails, it shows the sign-in screen. The optional
+If you used LightSound 0.x on Linux, installing 1.0 replaces it. Your settings stay, and the app
+moves your Spotify sign-in over once. If that fails, it shows the sign-in screen. The optional
 second sign-in (below) has to be done again.
 
 ## Sign-ins

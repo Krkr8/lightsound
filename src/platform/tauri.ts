@@ -235,7 +235,7 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
     visible();
   }
   if (typeof localStorage !== "undefined" && localStorage.getItem("lightsound.logBudget") === "1") {
-    // Release check: compare Web API call counts with Linux (see docs/release-checklist.md).
+    // Counting Web API calls on Windows (CONTRIBUTING.md, "Memory and request budget").
     (globalThis as { lightsoundBudget?: () => unknown }).lightsoundBudget = () => budget.perHour();
   }
   poller.start();

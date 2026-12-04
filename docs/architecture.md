@@ -7,6 +7,9 @@ SDK runs in the same page, so one Chromium shows the interface and plays the mus
 process, written in TypeScript, does everything else: sign-in, talking to Spotify, polling,
 media keys, the tray icon and updates.
 
+That is the Linux app. The Windows app runs the same interface and the same `core/` code in a
+Tauri window instead; [Windows](#windows) says what differs.
+
 ```
 ┌─ Main process (Node, electron/) ─────────┐        ┌─ Renderer (one sandboxed page) ─────┐
 │ auth, tokens, Web API client, lyrics,    │ ◀────▶ │ Svelte interface (src/)             │
@@ -172,6 +175,33 @@ button appears in the top bar; Settings → About has the same check by hand. Th
 a stamp saying whether it is a deb or an rpm, so the updater picks the right file. Installing
 runs through the system's package manager and asks for your password through polkit; the app
 then restarts.
+
+## Windows
+
+The Windows app is a [Tauri](https://tauri.app) 2 shell (`src-tauri/`) around the system's
+WebView2, which plays Widevine-protected audio, so the installer carries no browser.
+
+- **The backend runs in the page.** `src/platform/tauri.ts` builds the same command registry
+  from `core/` that the Electron main process uses and installs the same `window.lightsound`
+  the preload script exposes, so the interface doesn't know which app it is in. Web API,
+  metadata and LRCLIB requests go through Tauri's HTTP plugin, limited to those hosts in
+  `src-tauri/capabilities/main.json`.
+- **Rust does only what a page can't** (`src-tauri/src/`): tokens in Windows Credential
+  Manager (`tokens.rs`; the page only ever gets access tokens, never a refresh token), the
+  PKCE sign-in with its loopback server (`signin.rs`), `settings.json` (`settings.rs`), the
+  tray (`tray.rs`), the media flyout through the System Media Transport Controls
+  (`media.rs`), and removing the data 0.x left behind (`legacy.rs`). Each command is a Tauri
+  permission; the page may call only the ones listed in the capability file.
+- **Media controls.** WebView2's own media session is turned off; the page sends what it
+  would give `navigator.mediaSession` to Rust, which publishes it under the app's id
+  (`io.github.krkr8.lightsound`), so the flyout shows "LightSound". Flyout buttons and media
+  keys come back as the same actions the browser would send.
+- **Updates.** Tauri's updater plugin reads `latest.json` from the latest GitHub release.
+  Updates are signed with LightSound's release key, and the app checks the signature against
+  the public key in `tauri.conf.json` before it runs the installer.
+- **Files.** Settings in `%APPDATA%\lightsound\settings.json`, sign-ins in Credential Manager
+  (`webapi.lightsound`, `metadata.lightsound`), the WebView2 profile in
+  `%LOCALAPPDATA%\io.github.krkr8.lightsound\`, the app in `%LOCALAPPDATA%\LightSound\`.
 
 ## Keyboard shortcuts
 
