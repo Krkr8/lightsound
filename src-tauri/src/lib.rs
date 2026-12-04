@@ -2,6 +2,7 @@
 //! this crate only does what a page can't: the app identity, one instance, and (in later
 //! modules) tokens, sign-in, the settings file, the tray and the media flyout.
 
+mod legacy;
 mod media;
 mod settings;
 mod signin;
@@ -63,6 +64,12 @@ pub fn run() {
                 eprintln!("tray unavailable: {e}");
             }
             media::start(app.handle());
+            #[cfg(windows)]
+            std::thread::spawn(|| {
+                if let Some(d) = legacy::dir() {
+                    legacy::remove_in(&d);
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
