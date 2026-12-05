@@ -82,10 +82,25 @@ app says "Spotify is limiting requests until HH:MM" and stops background request
 
 ## Memory
 
-The 0.x version ran a window plus a hidden browser. On 1.0 one Chromium does both. Signed in
-and idle, the whole app uses about 413 MB (all processes, proportional set size, median of three
-runs), against about 700 MB for 0.x. Measure your own with
-[`tools/measure-memory.py`](tools/measure-memory.py).
+These figures are the app's private memory: what all of its processes use that no other program
+shares, which is what closing it gives back. On Linux that's the unique set size (USS); on
+Windows it's the private working set, as in Task Manager's Details tab. Each is the median of
+three runs, signed in, 60 seconds after start (idle) or after starting a song (playing).
+
+| | Idle | Playing |
+|---|---|---|
+| Linux | 257 MB | 318 MB |
+| Windows 11 | 163 MB | 196 MB |
+
+Windows needs less mainly because its main process is a small Rust program (under 10 MB), where
+Linux runs Electron's Node.js main process (about 80 MB) next to its own copy of Chromium.
+
+On Linux, the proportional set size (PSS), which earlier releases were compared in, is about
+402 MB idle: 1.0 measured 413 MB, and 0.x, which ran a window plus a hidden browser, about
+700 MB.
+
+Measure your own with [`tools/measure-memory.py`](tools/measure-memory.py) on Linux or
+[`tools/measure-memory.ps1`](tools/measure-memory.ps1) on Windows.
 
 ## Privacy
 

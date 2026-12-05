@@ -269,3 +269,7 @@ Run on the `win11` VM (Windows 11, 6 GB) with the CI-built installer unless note
 | GitHub links in `latest.json` | API asset URLs download without auth with the updater's `Accept: application/octet-stream` |
 | Uninstall | removes the app, shortcuts and entry; keeps settings, Credential Manager entries and the WebView2 profile |
 | Not checked | Windows 10; the no-Widevine message on a real WebView2 without Widevine; MSI 0.x upgrade |
+
+The memory row is the private working set *while playing*, not idle. For figures measured the
+same way on both platforms (idle and playing), see *Memory* in the README; how they're measured
+is under *Measuring memory* in `docs/architecture.md`.

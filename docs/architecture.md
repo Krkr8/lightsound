@@ -219,20 +219,57 @@ has focus.
 
 ## Measuring memory
 
-`tools/measure-memory.py` starts the app, waits for the "player engine ready" log line, sums
-the proportional set size of every process grouped by Electron's process type, quits the app,
-and reports how much memory that freed. With `--pid` it samples an app that's already running
-instead (for example while you browse or play), and it also reports CPU time per process type.
-Its tests run with `python3 -m unittest discover -s tools -p 'test_*.py'`. LightSound 1.0, installed from the rpm, signed in and
-idle for 60 seconds, measured about 413 MB over three runs (406–418 MB). The 0.x version, which
-ran a window and a hidden browser, used about 700 MB.
+Two scripts measure the same thing on each platform: the app's private memory, summed over all
+of its processes and grouped by process type, plus the CPU time each type used while sampling.
+Neither changes the app; set up the state first, then sample.
 
-| Process type | Idle (MB) |
-|---|---|
-| main | 114 |
-| renderer ×2 (the interface and Spotify's player frame) | 100 |
-| widevine-cdm | 90 |
-| gpu | 61 |
-| network | 28 |
-| zygote ×3 | 25 |
-| **Total** | **413** |
+- **Linux:** `tools/measure-memory.py` reads `/proc/<pid>/smaps_rollup` and reports private
+  memory (USS: `Private_Clean` + `Private_Dirty`) and the proportional set size (PSS) per
+  process type. Without `--pid` it starts the app, waits for the "player engine ready" log
+  line, samples, quits the app and reports how much memory that freed; with `--pid` it samples
+  an app that's already running. Its tests run with
+  `python3 -m unittest discover -s tools -p 'test_*.py'`.
+- **Windows:** `tools/measure-memory.ps1` (Windows PowerShell 5.1) samples a running app: the
+  private working set of `LightSound.exe` and the WebView2 processes it starts, the figure Task
+  Manager's Details tab shows. PSS doesn't exist on Windows.
+
+Both take 6 samples 5 seconds apart by default and report the average. The four states, each
+measured on one launch, signed in:
+
+| State | Set-up | Sampled |
+|---|---|---|
+| idle | Home page | 60 s after start |
+| playing | a song started from Liked Songs | 60 s later |
+| hidden | the window closed to the tray while playing | 30 s later, 12 samples (CPU over a minute) |
+| browse | playback paused; Liked Songs scrolled to the end until every song has loaded; three albums opened; back to Home | right away |
+
+On Linux, scripted runs use `--ozone-platform=x11`: under Wayland a window that other windows
+cover gets no frames, so its scroll handlers never run and the browse state stalls.
+
+Medians of three runs for 1.1 (private memory, MB; Linux PSS in brackets):
+
+| State | Linux | Windows 11 |
+|---|---|---|
+| idle | 257 (402) | 163 |
+| playing | 318 (476) | 196 |
+| hidden | 324 (480) | 200 |
+| browse | 340 (497) | 232 |
+
+Windows' browse figure depends on when garbage collection last ran: 213–243 MB over the three
+runs.
+
+Idle, by process type (private memory, MB):
+
+| Process type | Linux | Windows 11 |
+|---|---|---|
+| widevine-cdm | 81.0 | 57.6 |
+| main (Electron's Node.js process; LightSound.exe on Windows) | 79.4 | 7.1 |
+| renderer ×2 (the interface and Spotify's player frame) | 50.4 | 50.8 |
+| gpu | 28.6 | 11.8 |
+| network | 15.9 | 7.6 |
+| webview-browser (WebView2's browser process) | — | 23.5 |
+| zygote (Linux); storage and crashpad-handler (Windows) | 1.4 | 4.5 |
+| **Total** | **256.8** | **162.9** |
+
+For comparison, 1.0 on Linux, installed from the rpm and idle, measured about 413 MB PSS; the
+0.x version, which ran a window and a hidden browser, about 700 MB.
