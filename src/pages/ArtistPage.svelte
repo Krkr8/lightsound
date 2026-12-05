@@ -9,7 +9,7 @@
   import { router } from "../lib/router.svelte";
   import { nextOffset } from "../lib/collections";
   import { run } from "../lib/actions";
-  import { albumKind, bestImage, imageForDisplay, releaseYear } from "../lib/format";
+  import { albumKind, bestImage, imageFor, releaseYear } from "../lib/format";
   import TrackTable from "../components/TrackTable.svelte";
   import Card from "../components/Card.svelte";
   import Chips from "../components/Chips.svelte";
@@ -202,7 +202,7 @@
         <Shelf title="Discography" region="artist-shelf">
           {#snippet top()}<Chips label="Release type" options={groups} value={group} onchange={(v) => v && (group = v)} />{/snippet}
           {#each releases as al, i (al.id)}
-            <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${albumKind(al)}`} image={imageForDisplay(al.images, 200)}
+            <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${albumKind(al)}`} image={imageFor(al.images, 200)}
               region={i === 0 ? "artist-card" : undefined}
               onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
           {/each}

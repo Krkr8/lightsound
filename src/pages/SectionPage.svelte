@@ -4,7 +4,7 @@
   import { router, type HomeSection } from "../lib/router.svelte";
   import { home } from "../lib/home.svelte";
   import { recentAlbums } from "../lib/collections";
-  import { imageForDisplay, joinArtists } from "../lib/format";
+  import { imageFor, joinArtists } from "../lib/format";
   import { playInAlbum, run } from "../lib/actions";
   import { overlayScroll } from "../lib/scrollbar";
   import Card from "../components/Card.svelte";
@@ -21,17 +21,17 @@
   <CardGrid label={titles[id]}>
     {#if id === "recent"}
       {#each recentAlbums(home.history, 50) as al (al.uri)}
-        <Card title={al.name} subtitle="Album" image={imageForDisplay(al.images, 200)}
+        <Card title={al.name} subtitle="Album" image={imageFor(al.images, 200)}
           onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
       {/each}
     {:else if id === "artists"}
       {#each home.topArtists as a (a.id)}
-        <Card title={a.name} subtitle="Artist" image={imageForDisplay(a.images, 200)} round
+        <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
           onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
       {/each}
     {:else}
       {#each home.topTracks as t (t.uri)}
-        <Card title={t.name} subtitle={joinArtists(t.artists)} image={imageForDisplay(t.album?.images, 200)}
+        <Card title={t.name} subtitle={joinArtists(t.artists)} image={imageFor(t.album?.images, 200)}
           onclick={() => t.album?.id ? router.go({ name: "album", id: t.album.id }) : playInAlbum(t)} onplay={() => playInAlbum(t)} />
       {/each}
     {/if}

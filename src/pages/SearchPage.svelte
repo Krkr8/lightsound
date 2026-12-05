@@ -4,7 +4,7 @@
   import { api, type Paging, type SearchResults, type SearchType } from "../lib/ipc";
   import { latestOnly } from "../lib/async";
   import { nextOffset, pickTopResult } from "../lib/collections";
-  import { imageForDisplay, joinArtists, releaseYear } from "../lib/format";
+  import { imageFor, joinArtists, releaseYear } from "../lib/format";
   import { playInAlbum, run } from "../lib/actions";
   import { router } from "../lib/router.svelte";
   import { notify } from "../lib/notify.svelte";
@@ -150,13 +150,13 @@
           <div class="top">
             {#if top.kind === "artist"}
               {@const a = top.artist}
-              <ResultRow big round region="search-top" image={imageForDisplay(a.images, 72)} title={a.name}
+              <ResultRow big round region="search-top" image={imageFor(a.images, 72)} title={a.name}
                 onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}>
                 {#snippet subtitle()}Artist{/snippet}
               </ResultRow>
             {:else}
               {@const t = top.track}
-              <ResultRow big region="search-top" image={imageForDisplay(t.album?.images, 72)} title={t.name}
+              <ResultRow big region="search-top" image={imageFor(t.album?.images, 72)} title={t.name}
                 onclick={() => t.album?.id && router.go({ name: "album", id: t.album.id })} onplay={() => playInAlbum(t)}>
                 {#snippet subtitle()}Song • <ArtistLinks artists={t.artists} />{/snippet}
               </ResultRow>
@@ -167,7 +167,7 @@
         {#if playlists.length}
           <Shelf title="Playlists" carousel flush region="search-shelf" onshowall={() => (tab = "playlist")}>
             {#each playlists as pl, i (pl.id)}
-              <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageForDisplay(pl.images, 200)}
+              <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageFor(pl.images, 200)}
                 region={i === 0 ? "search-card" : undefined}
                 onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))} />
             {/each}
@@ -177,7 +177,7 @@
         {#if tracks.length}
           <div class="rows" role="grid" aria-label="Search results">
             {#each tracks as t, i (t.uri)}
-              <ResultRow region={i === 0 ? "search-row" : undefined} image={imageForDisplay(t.album?.images, 48)} title={t.name}
+              <ResultRow region={i === 0 ? "search-row" : undefined} image={imageFor(t.album?.images, 48)} title={t.name}
                 pill="Song" uri={t.uri} onclick={() => playInAlbum(t)} onplay={() => playInAlbum(t)}>
                 {#snippet subtitle()}Song • <ArtistLinks artists={t.artists} />{/snippet}
               </ResultRow>
@@ -188,7 +188,7 @@
         {#if artists.length}
           <Shelf title="Artists" carousel flush onshowall={() => (tab = "artist")}>
             {#each artists as a (a.id)}
-              <Card title={a.name} subtitle="Artist" image={imageForDisplay(a.images, 200)} round
+              <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
                 onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
             {/each}
           </Shelf>
@@ -196,7 +196,7 @@
         {#if albums.length}
           <Shelf title="Albums" carousel flush onshowall={() => (tab = "album")}>
             {#each albums as al (al.id)}
-              <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${joinArtists(al.artists)}`} image={imageForDisplay(al.images, 200)}
+              <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${joinArtists(al.artists)}`} image={imageFor(al.images, 200)}
                 onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
             {/each}
           </Shelf>
@@ -211,21 +211,21 @@
         {:else if tab === "artist"}
           <CardGrid label="Artists">
             {#each artists as a (a.id)}
-              <Card title={a.name} subtitle="Artist" image={imageForDisplay(a.images, 200)} round
+              <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
                 onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
             {/each}
           </CardGrid>
         {:else if tab === "album"}
           <CardGrid label="Albums">
             {#each albums as al (al.id)}
-              <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${joinArtists(al.artists)}`} image={imageForDisplay(al.images, 200)}
+              <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${joinArtists(al.artists)}`} image={imageFor(al.images, 200)}
                 onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
             {/each}
           </CardGrid>
         {:else}
           <CardGrid label="Playlists">
             {#each playlists as pl (pl.id)}
-              <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageForDisplay(pl.images, 200)}
+              <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageFor(pl.images, 200)}
                 onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))} />
             {/each}
           </CardGrid>

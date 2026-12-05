@@ -9,7 +9,7 @@
   import { ui } from "../../lib/ui.svelte";
   import { router } from "../../lib/router.svelte";
   import { addOrSave, goToUri } from "../../lib/actions";
-  import { imageForDisplay } from "../../lib/format";
+  import { bestImage } from "../../lib/format";
   import { overlayScroll } from "../../lib/scrollbar";
   import Cover from "../Cover.svelte";
   import ArtistLinks from "../ArtistLinks.svelte";
@@ -67,7 +67,7 @@
       <section class="card bio" data-region="npv-bio">
         <h2 data-region="npv-bio-title:text">About the artist</h2>
         <button class="bio-main" onclick={() => artist && router.go({ name: "artist", id: artist.id })}>
-          <span data-region="npv-bio-avatar"><Cover src={imageForDisplay(artist.images, 80)} size={80} radius={40} /></span>
+          <span data-region="npv-bio-avatar"><Cover src={bestImage(artist.images)} size={80} radius={40} /></span>
           <span class="bio-name" data-region="npv-artist-link:text">{artist.name}</span>
         </button>
         <div class="bio-row">

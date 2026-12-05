@@ -37,15 +37,6 @@ export function imageFor(images: { url: string; width?: number | null }[] | unde
   return (sorted.find((i) => (i.width ?? 0) >= min) ?? sorted[sorted.length - 1]).url;
 }
 
-/** The image to load for something shown `cssPx` wide: covers its size in device pixels, no more. */
-export function imageForDisplay(
-  images: { url: string; width?: number | null }[] | undefined,
-  cssPx: number,
-  ratio: number = globalThis.devicePixelRatio || 1,
-): string | undefined {
-  return imageFor(images, Math.ceil(cssPx * ratio));
-}
-
 /** "Album", "Single", "EP" (a single with 4+ songs) or "Compilation". */
 export function albumKind(album: { album_type: string | null; total_tracks: number }): string {
   if (album.album_type === "single") return album.total_tracks >= 4 ? "EP" : "Single";

@@ -10,7 +10,7 @@
   import { nextOffset } from "../lib/collections";
   import { run } from "../lib/actions";
   import {
-    albumKind, bestImage, copyrightLine, formatReleaseDate, formatTotalDuration, imageForDisplay, releaseYear,
+    albumKind, bestImage, copyrightLine, formatReleaseDate, formatTotalDuration, imageFor, releaseYear,
   } from "../lib/format";
   import EntityPage from "../components/EntityPage.svelte";
   import TrackTools from "../components/TrackTools.svelte";
@@ -165,7 +165,7 @@
           <Shelf title="More by {album.artists[0].name}"
             onshowall={() => album?.artists[0]?.id && router.go({ name: "artist", id: album.artists[0].id })}>
             {#each more as al (al.id)}
-              <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${albumKind(al)}`} image={imageForDisplay(al.images, 200)}
+              <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${albumKind(al)}`} image={imageFor(al.images, 200)}
                 onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
             {/each}
           </Shelf>

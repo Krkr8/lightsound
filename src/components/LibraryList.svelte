@@ -4,7 +4,7 @@
   import { ui } from "../lib/ui.svelte";
   import { mergeLibrary, type LibraryItem } from "../lib/collections";
   import { searchLibrary, sortLibrary, type LibraryView } from "../lib/librarySort";
-  import { imageForDisplay } from "../lib/format";
+  import { imageFor } from "../lib/format";
   import Cover from "./Cover.svelte";
   import LikedArt from "./LikedArt.svelte";
 
@@ -64,7 +64,7 @@
             {#if item.id === "liked"}
               <LikedArt size={cardSize} radius={view === "cards" ? 6 : 4} />
             {:else}
-              <Cover src={imageForDisplay(item.images, cardSize)} size={cardSize} radius={round ? cardSize / 2 : view === "cards" ? 6 : 4} />
+              <Cover src={imageFor(item.images, cardSize)} size={cardSize} radius={round ? cardSize / 2 : view === "cards" ? 6 : 4} />
             {/if}
           </span>
         {/if}

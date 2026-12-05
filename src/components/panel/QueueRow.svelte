@@ -3,7 +3,7 @@
   import type { Track } from "../../lib/ipc";
   import { menu } from "../../lib/menu.svelte";
   import { trackMenu, playInAlbum } from "../../lib/actions";
-  import { imageForDisplay } from "../../lib/format";
+  import { imageFor } from "../../lib/format";
   import Cover from "../Cover.svelte";
   import ArtistLinks from "../ArtistLinks.svelte";
 
@@ -14,7 +14,7 @@
 
 <li class="row" class:current data-region={r("")} oncontextmenu={(e) => { e.preventDefault(); menu.open(e, trackMenu(t)); }}>
   <span class="cover" data-region={r("-image")}>
-    <Cover src={imageForDisplay(t.album?.images, 48)} size={48} />
+    <Cover src={imageFor(t.album?.images, 48)} size={48} />
     <button class="play" aria-label="Play {t.name}" onclick={() => playInAlbum(t)}><Play size={16} fill="currentColor" /></button>
   </span>
   <span class="text">
