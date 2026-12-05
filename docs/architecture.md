@@ -233,18 +233,19 @@ Neither changes the app; set up the state first, then sample.
   private working set of `LightSound.exe` and the WebView2 processes it starts, the figure Task
   Manager's Details tab shows. PSS doesn't exist on Windows.
 
-Both take 6 samples 5 seconds apart by default and report the average. The four states, each
-measured on one launch, signed in:
+Both take 6 samples 5 seconds apart by default and report the average. Each run starts the app
+once, signed in, and goes through the four states in this order:
 
 | State | Set-up | Sampled |
 |---|---|---|
 | idle | Home page | 60 s after start |
 | playing | a song started from Liked Songs | 60 s later |
-| hidden | the window closed to the tray while playing | 30 s later, 12 samples (CPU over a minute) |
+| hidden | the window closed to the tray while playing | 30 s later, 12 samples (CPU over 55 s) |
 | browse | playback paused; Liked Songs scrolled to the end until every song has loaded; three albums opened; back to Home | right away |
 
-On Linux, scripted runs use `--ozone-platform=x11`: under Wayland a window that other windows
-cover gets no frames, so its scroll handlers never run and the browse state stalls.
+On Linux, the runs behind the figures below, all four states, used `--ozone-platform=x11`
+(XWayland): under Wayland a window that other windows cover gets no frames, so its scroll
+handlers never run and the browse state stalls.
 
 Medians of three runs for 1.1 (private memory, MB; Linux PSS in brackets):
 

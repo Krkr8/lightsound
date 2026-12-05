@@ -103,11 +103,26 @@
     };
   });
 
+  // Until the effect above has read the token, use its default (tokens.css), so a freshly
+  // mounted long list doesn't render every row once.
+  const pitch = $derived(rowHeight || (view === "compact" ? 32 : 56));
   const range = $derived(
     virtual
-      ? visibleRange({ ...viewport, viewportHeight: viewport.height, rowHeight, count: tracks.length, overscan: OVERSCAN })
+      ? visibleRange({ ...viewport, viewportHeight: viewport.height, rowHeight: pitch, count: tracks.length, overscan: OVERSCAN })
       : { start: 0, end: tracks.length, padTop: 0, padBottom: 0 },
   );
+
+  // A focused row that scrolls out of the rendered range would be removed and focus would fall
+  // to the page. Hand it to the grid first, so Tab carries on from the rows on screen.
+  $effect.pre(() => {
+    const { start, end } = range;
+    const active = document.activeElement;
+    if (!virtual || !table || !(active instanceof HTMLElement) || !table.contains(active)) return;
+    const row = active.closest<HTMLElement>(".row:not(.head)");
+    if (!row) return;
+    const i = Number(row.getAttribute("aria-rowindex")) - headerRows - 1;
+    if (i < start || i >= end) table.focus({ preventScroll: true });
+  });
   const shown = $derived(virtual ? tracks.slice(range.start, range.end) : tracks);
   const headerRows = $derived(showHeader ? 1 : 0);
 
@@ -143,7 +158,7 @@
   }
 </script>
 
-<div class="table" class:compact role="grid" aria-rowcount={tracks.length + headerRows} bind:clientWidth={width} bind:this={table}>
+<div class="table" class:compact role="grid" tabindex="-1" aria-rowcount={tracks.length + headerRows} bind:clientWidth={width} bind:this={table}>
   {#if showHeader}
     <div class="row head" role="row" aria-rowindex={1} style:grid-template-columns={template} data-region={r("tl-header")}>
       {#if showNumber}<span class="num" role="columnheader" data-region={r("tl-head-index")}>#</span>{/if}
@@ -231,6 +246,7 @@
   /* Measured: rows 56 px (compact 32), 16 px padding and gaps, 1 px transparent borders, 4 px radius;
      columns 16px | 4fr | 2fr | 2fr | minmax(120px, 1fr); last cell = add (16) · duration · more (16). */
   .table { margin: 0 var(--spacing, 24px); padding-bottom: var(--sp-24); border: 1px solid transparent; }
+  .table:focus { outline: none; } /* focus only lands here when a focused row scrolls away */
   .row {
     display: grid; gap: var(--sp-16); align-items: center;
     height: var(--row-h); padding: 0 var(--sp-16);

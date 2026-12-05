@@ -108,8 +108,8 @@ Measure your own with [`tools/measure-memory.py`](tools/measure-memory.py) on Li
   - **Linux:** your Spotify sign-ins are encrypted with the desktop keyring (through
     Electron's `safeStorage`) and stored in `~/.config/lightsound/`. Your Client ID and
     settings stay in `~/.config/lightsound/settings.json`.
-  - **Windows:** your Spotify sign-ins are in Windows Credential Manager, under the name
-    `lightsound`. Your Client ID and settings are in `%APPDATA%\lightsound\settings.json`, and
+  - **Windows:** your Spotify sign-ins are in Windows Credential Manager, as
+    `webapi.lightsound` and `metadata.lightsound`. Your Client ID and settings are in `%APPDATA%\lightsound\settings.json`, and
     WebView2 keeps its page data in `%LOCALAPPDATA%\io.github.krkr8.lightsound\`.
 - LightSound connects to these places, on both platforms:
   - **Spotify:** the Web API and sign-in, the player script from `sdk.scdn.co`, and the audio
@@ -134,7 +134,8 @@ Measure your own with [`tools/measure-memory.py`](tools/measure-memory.py) on Li
     your sign-ins, as a "Chromium Safe Storage" entry for LightSound; you can delete it in your
     keyring app (such as Seahorse or KWalletManager).
   - **Windows:** delete `%APPDATA%\lightsound\` and `%LOCALAPPDATA%\io.github.krkr8.lightsound\`,
-    and remove the two `lightsound` entries under *Windows Credentials* in Credential Manager.
+    and remove `webapi.lightsound` and `metadata.lightsound` under *Windows Credentials* in
+    Credential Manager.
 
 ## Build from source
 

@@ -6,7 +6,7 @@ _spec = importlib.util.spec_from_file_location("measure_memory", SCRIPT)
 mm = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mm)
 
-# A real /proc/<pid>/smaps_rollup, trimmed of nothing.
+# A representative /proc/<pid>/smaps_rollup (made-up values).
 ROLLUP = """55d0c8a3a000-7ffd2b5fe000 ---p 00000000 00:00 0                          [rollup]
 Rss:              124500 kB
 Pss:               61234 kB
