@@ -84,16 +84,29 @@ app says "Spotify is limiting requests until HH:MM" and stops background request
 
 These figures are the app's private memory: what all of its processes use that no other program
 shares, which is what closing it gives back. On Linux that's the unique set size (USS); on
-Windows it's the private working set, as in Task Manager's Details tab. Each is the median of
-three runs, signed in, 60 seconds after start (idle) or after starting a song (playing).
+Windows it's the private working set, as in Task Manager's Details tab, added up over
+`LightSound.exe` and the WebView2 processes it starts.
 
-| | Idle | Playing |
+| | Idle | In use |
 |---|---|---|
-| Linux | 257 MB | 318 MB |
-| Windows 11 | 163 MB | 196 MB |
+| Linux | 257 MB | 318–340 MB |
+| Windows 11 | 263 MB | about 300 MB |
 
-Windows needs less mainly because its main process is a small Rust program (under 10 MB), where
-Linux runs Electron's Node.js main process (about 80 MB) next to its own copy of Chromium.
+- **Linux:** medians of three runs, signed in: 60 seconds after start (idle), a minute after
+  starting a song (318 MB), and after scrolling Liked Songs to the end and opening three albums
+  (340 MB).
+- **Windows:** one PC with an Intel Core i3-10100F and a GeForce GTX 1660 Ti, sampled every
+  5 seconds for 10 minutes. The first 3 minutes were idle; after that the app played songs and
+  went through every page. In use, the median was 307 MB and it ended at 300 MB. Loading a very
+  long list all at once took it to about 450 MB for a few seconds, until garbage collection
+  freed it.
+
+The two platforms end up close. On Windows the main process is a small Rust program (about
+10 MB, against about 80 MB for Electron's Node.js process on Linux). WebView2 uses about as much
+more for drawing on a real graphics card. In a virtual machine with no graphics card, Windows
+measured 163 MB idle and 196 MB playing. The [architecture notes](docs/architecture.md#measuring-memory)
+keep those figures for comparing versions, because the virtual machine gives the same
+conditions every time.
 
 On Linux, the proportional set size (PSS), which earlier releases were compared in, is about
 402 MB idle: 1.0 measured 413 MB, and 0.x, which ran a window plus a hidden browser, about

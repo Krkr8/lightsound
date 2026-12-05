@@ -247,7 +247,11 @@ On Linux, the runs behind the figures below, all four states, used `--ozone-plat
 (XWayland): under Wayland a window that other windows cover gets no frames, so its scroll
 handlers never run and the browse state stalls.
 
-Medians of three runs for 1.1 (private memory, MB; Linux PSS in brackets):
+Medians of three runs for 1.1 (private memory, MB; Linux PSS in brackets). The Windows column
+was measured in a Windows 11 virtual machine with no graphics card, where WebView2 draws in
+software. On a PC with a graphics card the GPU and renderer processes use more: the README has
+those figures (about 263 MB idle, about 300 MB in use). Use the virtual machine's figures to
+compare versions with each other.
 
 | State | Linux | Windows 11 |
 |---|---|---|
