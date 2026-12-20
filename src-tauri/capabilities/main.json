@@ -15,6 +15,7 @@
     "allow-settings-read",
     "allow-settings-write",
     "allow-media-update",
+    "allow-page-wake",
     "process:allow-restart",
     "updater:default",
     "core:window:allow-set-fullscreen",

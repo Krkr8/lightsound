@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   renamedCb: null as null | ((name: string) => void),
   stopped: 0,
   started: [] as [string, number][],
+  deps: null as null | import("./sdk").SdkDeps,
 }));
 vi.mock("./ipc", () => ({
   api: {
@@ -21,6 +22,7 @@ vi.mock("./sdk", () => ({
   loadSdk: async () => ({}),
   waitForNetwork: async () => {},
   SdkPlayer: class {
+    constructor(deps: import("./sdk").SdkDeps) { h.deps = deps; }
     async start(name: string, v: number) { h.started.push([name, v]); }
     async apply() {}
     stop() { h.stopped++; }
@@ -84,6 +86,31 @@ describe("startSdkSession rename", () => {
     await flush();
     h.renamedCb!("Kitchen");
     expect(h.stopped).toBe(1);
+  });
+});
+
+describe("startSdkSession in the tray", () => {
+  const g = globalThis as { window?: unknown; document?: unknown };
+  afterEach(() => { delete g.window; delete g.document; });
+  const state = (positionMs: number) => ({ trackUri: "a", title: "t", artists: [], album: null, albumUri: null, coverUrl: null,
+    playing: true, positionMs, durationMs: 9000, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 0, device: null });
+
+  it("a first song wakes the hidden page until it plays (Windows)", () => {
+    const wakePage = vi.fn();
+    g.window = { lightsound: { wakePage } };
+    g.document = { hidden: true };
+    startSdkSession();
+    h.deps!.state(state(0));
+    expect(wakePage.mock.calls).toEqual([[true]]);
+    h.deps!.state(state(1247));
+    expect(wakePage.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("nothing to wake on Linux", () => {
+    g.window = { lightsound: {} };
+    g.document = { hidden: true };
+    startSdkSession();
+    expect(() => h.deps!.state(state(0))).not.toThrow();
   });
 });
 

@@ -208,6 +208,10 @@ WebView2, which plays Widevine-protected audio, so the installer carries no brow
   would give `navigator.mediaSession` to Rust, which publishes it under the app's id
   (`io.github.krkr8.lightsound`), so the flyout shows "LightSound". Flyout buttons and media
   keys come back as the same actions the browser would send.
+- **First song in the tray.** Closing to the tray or minimizing also hides the page, so it
+  rests. Chromium doesn't load music in a hidden page that has never played anything, so when
+  a first song starts there (from a phone, say), `src/lib/firstPlay.ts` makes the page visible
+  behind the closed window (`page_wake`) until the song moves.
 - **Updates.** Tauri's updater plugin reads `latest.json` from the latest GitHub release.
   Updates are signed with LightSound's release key, and the app checks the signature against
   the public key in `tauri.conf.json` before it runs the installer.

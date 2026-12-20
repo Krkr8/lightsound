@@ -263,6 +263,7 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
     },
     version: async () => version,
     setFullscreen: (on) => d.setFullscreen(!!on),
+    wakePage: (on) => void d.invoke("page_wake", { on }).catch((e) => console.warn("could not wake the page:", e)),
     media: {
       update: (state) => void d.invoke("media_update", { update: state }).catch(() => {}),
       onAction: (cb) => {

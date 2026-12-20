@@ -201,6 +201,14 @@ describe("Tauri backend", () => {
     expect(got).toEqual([{ action: "nexttrack" }]);
   });
 
+  it("waking the page goes to Rust", async () => {
+    const { deps, calls } = fakeDeps();
+    const b = await createBackend(deps);
+    b.wakePage!(true);
+    b.wakePage!(false);
+    expect(calls.filter(([c]) => c === "page_wake")).toEqual([["page_wake", { on: true }], ["page_wake", { on: false }]]);
+  });
+
   it("openExternal opens only http(s)", async () => {
     const { deps } = fakeDeps();
     const b = await createBackend(deps);

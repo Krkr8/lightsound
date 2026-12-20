@@ -48,6 +48,19 @@ fn hide_main(app: &tauri::AppHandle) {
     }
 }
 
+/// Makes the page visible while its window stays closed or minimized, and hides it again. A page
+/// that never played anything loads its first song only while visible (src/lib/firstPlay.ts).
+#[tauri::command]
+fn page_wake(window: tauri::WebviewWindow, on: bool) {
+    let page = window.as_ref();
+    if on {
+        let _ = page.show();
+    } else if !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false) {
+        // The window may have been opened meanwhile; then the page stays.
+        let _ = page.hide();
+    }
+}
+
 pub fn run() {
     // Before any window exists, or Windows has already picked an id for us.
     #[cfg(windows)]
@@ -72,6 +85,7 @@ pub fn run() {
             settings::settings_read,
             settings::settings_write,
             media::media_update,
+            page_wake,
         ])
         .setup(|app| {
             // No tray (some shells have none) only means closing quits, as on Linux.

@@ -2,6 +2,7 @@ import { api, events } from "./ipc";
 import { APP_NAME } from "./app";
 import { engine } from "./engine.svelte";
 import { player } from "./player.svelte";
+import { firstPlay } from "./firstPlay";
 import { SdkPlayer, loadSdk, waitForNetwork } from "./sdk";
 import type { PlayerState } from "./ipc";
 import { checkWidevine } from "../platform/widevine";
@@ -27,12 +28,15 @@ export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boo
 export function startSdkSession(check: typeof checkWidevine = checkWidevine): () => void {
   if (typeof window === "undefined" || !window.lightsound) return () => {};
   let lastSent: PlayerState | null = null;
+  const { wakePage } = window.lightsound;
+  const sawState = wakePage ? firstPlay(wakePage, () => document.hidden) : null;
   const sdk = new SdkPlayer({
     load: loadSdk,
     token: () => api.accessToken(),
     ready: (id) => { api.engineReady(id).catch(() => {}); },
     gone: () => { api.engineGone().catch(() => {}); },
     state: (s) => {
+      sawState?.(s);
       if (isPositionOnly(lastSent, s)) return;
       lastSent = s;
       api.reportState(s).catch(() => {});

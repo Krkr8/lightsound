@@ -17,6 +17,11 @@ declare global {
         update(state: import("./lib/mediaSession").MediaRelayState): void;
         onAction(cb: (action: unknown) => void): () => void;
       };
+      /**
+       * Windows only: makes the page visible while its window stays closed or minimized, and back
+       * (src/lib/firstPlay.ts).
+       */
+      wakePage?(on: boolean): void;
     };
   }
 }
