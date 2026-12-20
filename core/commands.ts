@@ -114,25 +114,60 @@ function target(ctx: Ctx) {
   return { local: true as const, device: t.deviceId };
 }
 
-/** Sends a Web API playback command. Another device's new state is read once it has accepted it. */
-async function send(ctx: Ctx, t: ReturnType<typeof target>, request: Promise<void>): Promise<void> {
+/** Where the song shown in the bar is now. */
+function positionNow(s: PlayerState): number {
+  const pos = s.positionMs + (s.playing ? Math.max(0, Date.now() - s.updatedAtMs) : 0);
+  return s.durationMs > 0 ? Math.min(pos, s.durationMs) : pos;
+}
+
+/** Shows what a command will change before Spotify confirms it. Returns how to take it back. */
+function showChange(ctx: Ctx, local: boolean, change: Partial<PlayerState>): () => void {
+  const rt = ctx.runtime;
+  const before = rt.lastState;
+  if (!before) return () => {};
+  const apply = (s: PlayerState, c: Partial<PlayerState>): PlayerState =>
+    ({ ...s, positionMs: positionNow(s), updatedAtMs: Date.now(), ...c });
+  const show = (c: Partial<PlayerState>) => {
+    rt.lastState = apply(rt.lastState!, c);
+    if (local && rt.localState) rt.localState = apply(rt.localState, c);
+    ctx.emit("player-state", rt.lastState);
+    return rt.lastState;
+  };
+  const shown = show(change);
+  return () => {
+    if (rt.lastState !== shown) return; // something newer is on screen
+    show(Object.fromEntries(Object.keys(change).map((k) => [k, before[k as keyof PlayerState]])));
+  };
+}
+
+/**
+ * Sends a Web API playback command and shows `change` right away. Another device's real state is
+ * read once it has accepted the command.
+ */
+async function send(ctx: Ctx, t: ReturnType<typeof target>, request: Promise<void>, change?: Partial<PlayerState>): Promise<void> {
+  const undo = change ? showChange(ctx, t.local, change) : () => {};
   try {
     await request;
+  } catch (e) {
+    undo();
+    throw e;
   } finally {
     if (!t.local) ctx.poke();
   }
 }
 
+const seekTarget = (a: Args): number => Math.max(0, num(a, "positionMs"));
+
 /** Transport control: this computer's player gets an `engine-command`, anything else the Web API. */
 function control(
   op: "toggle" | "next" | "prev" | "seek",
   remote: (ctx: Ctx, a: Args) => Promise<void>,
-  value?: (a: Args) => number,
+  o: { value?: (a: Args) => number; change?: (ctx: Ctx, a: Args) => Partial<PlayerState> } = {},
 ): Command {
   return async (a, ctx) => {
     const t = target(ctx);
-    if (t.local) ctx.emit("engine-command", value ? { op, value: value(a) } : { op });
-    else await send(ctx, t, remote(ctx, a));
+    if (t.local) ctx.emit("engine-command", o.value ? { op, value: o.value(a) } : { op });
+    else await send(ctx, t, remote(ctx, a), o.change?.(ctx, a));
   };
 }
 
@@ -231,22 +266,19 @@ export const registry: Record<string, Command> = {
     },
   toggle_play: control("toggle", async (ctx) =>
     ctx.runtime.lastState?.playing ? ctx.api.pauseOn(null) : ctx.api.playOn(null),
+    { change: (ctx) => ({ playing: !ctx.runtime.lastState?.playing }) },
   ),
   next: control("next", (ctx) => ctx.api.nextOn(null)),
   prev: control("prev", (ctx) => ctx.api.previousOn(null)),
-  seek: control("seek", (ctx, a) => ctx.api.seekOn(null, Math.max(0, num(a, "positionMs"))), (a) => Math.max(0, num(a, "positionMs"))),
+  seek: control("seek", (ctx, a) => ctx.api.seekOn(null, seekTarget(a)), { value: seekTarget, change: (_ctx, a) => ({ positionMs: seekTarget(a) }) }),
   set_volume: async (a, ctx) => {
     const volume = Math.min(65535, Math.max(0, Math.round(num(a, "volume"))));
     const t = target(ctx);
-    if (t.local) ctx.emit("engine-command", { op: "volume", value: volume });
-    else await send(ctx, t, ctx.api.volumeOn(null, volumePercent(volume)));
-    if (ctx.runtime.localState && t.local) ctx.runtime.localState = { ...ctx.runtime.localState, volume };
-    if (ctx.runtime.lastState) {
-      ctx.runtime.lastState = { ...ctx.runtime.lastState, volume };
-      ctx.emit("player-state", ctx.runtime.lastState);
-    }
+    if (!t.local) return send(ctx, t, ctx.api.volumeOn(null, volumePercent(volume)), { volume });
+    ctx.emit("engine-command", { op: "volume", value: volume });
+    showChange(ctx, true, { volume });
     // The saved volume is this computer's: it starts the player with it next time.
-    if (t.local) ctx.settings.update({ volume });
+    ctx.settings.update({ volume });
   },
   play_context: async (a, ctx) => {
     const t = target(ctx);
@@ -260,13 +292,13 @@ export const registry: Record<string, Command> = {
   },
   set_shuffle: async (a, ctx) => {
     const t = target(ctx);
-    await send(ctx, t, ctx.api.shuffleOn(t.device, bool(a, "on")));
+    await send(ctx, t, ctx.api.shuffleOn(t.device, bool(a, "on")), { shuffle: bool(a, "on") });
   },
   set_repeat: async (a, ctx) => {
     const mode = str(a, "mode");
     if (mode !== "off" && mode !== "context" && mode !== "track") throw bad("mode");
     const t = target(ctx);
-    await send(ctx, t, ctx.api.repeatOn(t.device, mode));
+    await send(ctx, t, ctx.api.repeatOn(t.device, mode), { repeat: mode });
   },
   queue: async (a, ctx) => ctx.api.queue(auto(a)),
   add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),
