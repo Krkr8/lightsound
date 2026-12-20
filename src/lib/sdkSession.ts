@@ -2,7 +2,7 @@ import { api, events } from "./ipc";
 import { APP_NAME } from "./app";
 import { engine } from "./engine.svelte";
 import { player } from "./player.svelte";
-import { SdkPlayer, loadSdk } from "./sdk";
+import { SdkPlayer, loadSdk, waitForNetwork } from "./sdk";
 import type { PlayerState } from "./ipc";
 import { checkWidevine } from "../platform/widevine";
 
@@ -39,6 +39,7 @@ export function startSdkSession(check: typeof checkWidevine = checkWidevine): ()
     },
     status: (s) => { engine.status = s; },
     now: Date.now,
+    wait: waitForNetwork,
   });
   let cancelled = false;
   const unlisten = [

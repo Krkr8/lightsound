@@ -24,10 +24,25 @@ export interface SdkDeps {
   state(s: PlayerState): void;
   status(s: EngineStatus): void;
   now(): number;
+  /** Waits before the next try at loading the player; `attempt` counts from 0. */
+  wait?(attempt: number): Promise<void>;
 }
 
 const SDK_URL = "https://sdk.scdn.co/spotify-player.js";
 let loading: Promise<SdkNamespace> | null = null;
+
+/** 5, 10, 20, 40, then every 60 s; sooner when the network comes back. */
+export function waitForNetwork(attempt: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", done);
+      resolve();
+    };
+    const timer = setTimeout(done, Math.min(60_000, 5_000 * 2 ** attempt));
+    window.addEventListener("online", done);
+  });
+}
 
 /** Injects Spotify's script once; `window.onSpotifyWebPlaybackSDKReady` is set before it loads. */
 export function loadSdk(): Promise<SdkNamespace> {
@@ -38,7 +53,7 @@ export function loadSdk(): Promise<SdkNamespace> {
     const el = document.createElement("script");
     el.src = SDK_URL;
     el.async = true;
-    el.onerror = () => { loading = null; reject(new Error("Could not load Spotify's player")); };
+    el.onerror = () => { loading = null; el.remove(); reject(new Error("Could not load Spotify's player")); };
     document.head.appendChild(el);
   });
   return loading;
@@ -60,11 +75,19 @@ export class SdkPlayer {
     this.#slider = volume;
     this.#stopped = false;
     this.deps.status({ state: "starting" });
-    try {
-      this.#sdk = await this.deps.load();
-    } catch (e) {
-      this.deps.status({ state: "error", message: `The player failed to start (${e instanceof Error ? e.message : e}).` });
-      return;
+    // Opened without a network (or before it is up): keep trying instead of staying silent until a restart.
+    for (let attempt = 0; !this.#stopped; attempt++) {
+      try {
+        this.#sdk = await this.deps.load();
+        if (attempt > 0) this.deps.status({ state: "starting" });
+        break;
+      } catch (e) {
+        if (this.#stopped) return;
+        const why = e instanceof Error ? e.message : e;
+        this.deps.status({ state: "error", message: `The player failed to start (${why}).${this.deps.wait ? " Trying again…" : ""}` });
+        if (!this.deps.wait) return;
+        await this.deps.wait(attempt);
+      }
     }
     if (!this.#stopped && !this.#player) this.#create();
   }

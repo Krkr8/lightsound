@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SdkPlayer, type SdkDeps } from "./sdk";
+import { SdkPlayer, waitForNetwork, type SdkDeps } from "./sdk";
 import { sliderGain } from "./sdkState";
 import type { EngineStatus, PlayerState } from "./ipc";
 
@@ -100,6 +100,37 @@ describe("SdkPlayer", () => {
     expect(log.gone).toBe(1);
   });
 
+  it("keeps trying to load the player until it works", async () => {
+    const { log } = make();
+    let tries = 0;
+    const waits: number[] = [];
+    const sdk = new SdkPlayer({
+      load: async () => { if (tries++ < 2) throw new Error("Could not load Spotify's player"); return { Player: FakePlayer as never }; },
+      token: async () => "t", ready: () => {}, gone: () => {}, state: () => {}, now: () => 0,
+      status: (s) => log.statuses.push(s),
+      wait: async (n) => { waits.push(n); },
+    });
+    await sdk.start("LightSound", 0);
+    expect(waits).toEqual([0, 1]);
+    expect(log.statuses.slice(-2)).toEqual([
+      { state: "error", message: "The player failed to start (Could not load Spotify's player). Trying again…" },
+      { state: "starting" },
+    ]);
+    expect(FakePlayer.all).toHaveLength(1);
+  });
+
+  it("stops trying once it is stopped", async () => {
+    const { log } = make();
+    const load = vi.fn(async () => { throw new Error("offline"); });
+    const sdk: SdkPlayer = new SdkPlayer({
+      load, token: async () => "t", ready: () => {}, gone: () => {}, state: () => {}, now: () => 0,
+      status: (s) => log.statuses.push(s), wait: async () => sdk.stop(),
+    });
+    await sdk.start("LightSound", 0);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(FakePlayer.all).toHaveLength(0);
+  });
+
   it("hands the SDK a fresh token on request", async () => {
     const { sdk } = make();
     await sdk.start("LightSound", 0);
@@ -107,5 +138,28 @@ describe("SdkPlayer", () => {
     FakePlayer.all[0].opts.getOAuthToken(cb);
     await new Promise((r) => setTimeout(r, 0));
     expect(cb).toHaveBeenCalledWith("tok");
+  });
+});
+
+describe("waitForNetwork", () => {
+  it("ends when the network is back, or after a growing delay", async () => {
+    vi.useFakeTimers();
+    const target = new EventTarget();
+    vi.stubGlobal("window", target);
+    try {
+      let done = 0;
+      void waitForNetwork(0).then(() => done++);
+      target.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(1);
+      void waitForNetwork(9).then(() => done++);
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(done).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(done).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

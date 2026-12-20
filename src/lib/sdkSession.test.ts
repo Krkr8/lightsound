@@ -19,6 +19,7 @@ vi.mock("./ipc", () => ({
 }));
 vi.mock("./sdk", () => ({
   loadSdk: async () => ({}),
+  waitForNetwork: async () => {},
   SdkPlayer: class {
     async start(name: string, v: number) { h.started.push([name, v]); }
     async apply() {}
