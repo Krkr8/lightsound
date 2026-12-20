@@ -94,6 +94,27 @@ describe("requests", () => {
     const n = new WebApi({ accessToken: async () => "t" }, { fetch: f });
     await expect(n.me()).rejects.toMatchObject({ kind: "network", message: "Network error: down" });
   });
+  it("a read whose connection fails is tried once more; a command is not", async () => {
+    const pauses: number[] = [];
+    const flaky = (fails: number) => {
+      let calls = 0;
+      const f = (async () => {
+        if (calls++ < fails) throw new TypeError("fetch failed");
+        return Response.json({ id: "me", display_name: "Me", images: [] });
+      }) as unknown as typeof fetch;
+      return { api: new WebApi({ accessToken: async () => "t" }, { fetch: f, sleep: async (ms) => void pauses.push(ms) }), calls: () => calls };
+    };
+    const once = flaky(1);
+    expect(await once.api.me()).toMatchObject({ id: "me" });
+    expect(once.calls()).toBe(2);
+    expect(pauses).toHaveLength(1);
+    const offline = flaky(9);
+    await expect(offline.api.me()).rejects.toMatchObject({ kind: "network" });
+    expect(offline.calls()).toBe(2);
+    const command = flaky(1);
+    await expect(command.api.nextOn(null)).rejects.toMatchObject({ kind: "network" });
+    expect(command.calls()).toBe(1);
+  });
   it("a failed token refresh is Unauthorized when revoked, network otherwise", async () => {
     const revoked = setup([], { accessToken: async () => { throw errors.revoked(); } });
     await expect(revoked.api.me()).rejects.toMatchObject({ kind: "unauthorized" });

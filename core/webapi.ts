@@ -8,6 +8,8 @@ import type { TokenKind } from "./types";
 const BASE = "https://api.spotify.com/v1";
 /** A Retry-After above this many seconds is treated as a quota block, not a pause. */
 const LONG_LIMIT_SECS = 60;
+/** Pause before a read whose connection failed is tried again. */
+const RETRY_MS = 300;
 
 export type ApiErrorKind = "unauthorized" | "rate-limited" | "http" | "network";
 
@@ -170,8 +172,19 @@ export class WebApi {
     }
   }
 
+  /** A read whose connection fails is tried once more: one dropped connection shouldn't empty a page. */
+  private async read(path: string, o: Opts): Promise<string> {
+    try {
+      return await this.send("GET", path, undefined, o);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.kind !== "network") throw e;
+      await this.sleep(RETRY_MS);
+      return this.send("GET", path, undefined, o);
+    }
+  }
+
   private async getJson(path: string, o: Opts): Promise<unknown> {
-    const text = await this.send("GET", path, undefined, o);
+    const text = await this.read(path, o);
     try {
       return JSON.parse(text);
     } catch (e) {
@@ -259,7 +272,7 @@ export class WebApi {
 
   /** What is playing and where; null when nothing is (Spotify answers 204). */
   async currentPlayback(o: Opts = {}): Promise<m.CurrentPlayback | null> {
-    const text = await this.send("GET", "/me/player", undefined, o);
+    const text = await this.read("/me/player", o);
     if (!text.trim()) return null;
     try {
       return m.currentPlayback(JSON.parse(text));
