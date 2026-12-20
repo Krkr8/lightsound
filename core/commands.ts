@@ -169,6 +169,7 @@ export const registry: Record<string, Command> = {
   cancel_login: async (_a, ctx) => ctx.login.cancel(),
   log_out: async (_a, ctx) => {
     ctx.tokens.clear();
+    ctx.api.forget();
     ctx.meta.forget();
     ctx.runtime.engineDeviceId = null;
     ctx.runtime.remoteActive = false;

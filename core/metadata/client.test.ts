@@ -221,6 +221,16 @@ describe("batched requests", () => {
     expect(trackPaths(seen)).toHaveLength(20);
   });
 
+  it("reopening an artist reuses the top songs", async () => {
+    const { c, paths } = batching(() => CREEP);
+    expect(await c.artistTopTracks(RADIOHEAD)).toHaveLength(10);
+    await c.artistTopTracks(RADIOHEAD);
+    expect(paths).toHaveLength(2);
+    c.forget();
+    await c.artistTopTracks(RADIOHEAD);
+    expect(paths).toHaveLength(4);
+  });
+
 });
 
 // Ported from 0.x commands.rs playlist_source_tests.

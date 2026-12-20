@@ -280,9 +280,10 @@ describe("sign-in and settings", () => {
     expect(ctx.signIn).toHaveBeenCalledTimes(1);
   });
   it("log_out forgets everything", async () => {
-    const { ctx, stored } = fake({ tokens: { webapi: goodToken, metadata: goodToken } });
+    const { ctx, stored, calls } = fake({ tokens: { webapi: goodToken, metadata: goodToken } });
     await run(ctx, "log_out");
     expect(stored).toEqual({});
+    expect(calls).toEqual([["forget"]]);
     expect(ctx.meta.forget).toHaveBeenCalled();
     expect(ctx.settings.get().client_id).toBeNull();
     expect(ctx.runtime.engineDeviceId).toBeNull();

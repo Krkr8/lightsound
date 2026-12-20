@@ -44,6 +44,7 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
 | `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists. |
+| `core/recent.ts` | Short-lived memory of albums, artists and similar results. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
 | `core/settings.ts`, `electron/settingsFile.ts` | Settings model (shared) and `settings.json` in the config folder (Linux). |
 | `electron/migrate.ts` | One-time move of the 0.x sign-in. |
@@ -155,6 +156,10 @@ artists and songs, and your playlists.
 `core/metadata/client.ts` asks the internal service for up to 100 songs in one request. If a batch
 fails it looks the songs up one by one, 8 at a time. A playlist's song order is downloaded when its
 first page opens and reused for the later pages.
+
+Albums, artists, their releases and popular songs are remembered for 30 minutes
+(`core/recent.ts`), so going back to a page makes no requests for them. Playlists and Liked Songs
+are always asked for again, because they change.
 
 ## Lyrics
 

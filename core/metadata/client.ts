@@ -8,6 +8,7 @@
  * call budget.
  */
 import type { Image, Paging, Track } from "../models";
+import { Recent } from "../recent";
 import { Message, joinBytes, writeField, writeUint } from "./proto";
 
 export const SPCLIENT = "https://spclient.wg.spotify.com";
@@ -159,6 +160,7 @@ export class MetadataClient {
   private readonly f: typeof fetch;
   /** One forced refresh per rejected token, shared by all lookups that saw it rejected. */
   #refresh: { rejected: string; next: Promise<string> } | null = null;
+  readonly #top = new Recent<Track[]>();
   readonly #playlists = new Map<string, string[]>();
 
   constructor(private readonly opts: MetadataOptions) {
@@ -243,7 +245,7 @@ export class MetadataClient {
   }
 
   async artistTopTracks(id: string): Promise<Track[]> {
-    return this.tracks(topTrackGids(await this.get(`/metadata/4/artist/${idToGid(id)}`)));
+    return this.#top.get(id, async () => this.tracks(topTrackGids(await this.get(`/metadata/4/artist/${idToGid(id)}`))));
   }
 
   /** True once a playlist's songs came from here: its later pages needn't ask the Web API first. */
@@ -264,6 +266,7 @@ export class MetadataClient {
 
   /** Drops everything remembered (on log-out). */
   forget(): void {
+    this.#top.clear();
     this.#playlists.clear();
   }
 

@@ -190,3 +190,28 @@ describe("call budget", () => {
     expect(sleeps).toEqual([]); // no waiting on a long limit
   });
 });
+
+describe("remembered catalogue pages", () => {
+  const album = { id: "al", name: "A", uri: "spotify:album:al", images: [], artists: [], tracks: { items: [], total: 120, limit: 50, offset: 0, next: "n" } };
+  const page = { items: [{ name: "t" }], total: 120, limit: 50, offset: 50, next: null };
+  it("an album's later pages don't fetch the album again", async () => {
+    const { api, calls } = setup([ok(album), ok(page), ok(page)]);
+    await api.album("al");
+    expect((await api.albumTracks("al", 50)).items[0].album?.name).toBe("A");
+    await api.albumTracks("al", 100);
+    expect(calls.map((c) => c.url)).toEqual(["http://x/albums/al", "http://x/albums/al/tracks?limit=50&offset=50", "http://x/albums/al/tracks?limit=50&offset=100"]);
+  });
+  it("reopening an artist makes no requests until log-out forgets it", async () => {
+    const artist = ok({ id: "ar", name: "R" });
+    const releases = ok({ items: [], total: 0, limit: 20, offset: 0, next: null });
+    const { api, calls } = setup([artist, releases, artist]);
+    for (let i = 0; i < 2; i++) {
+      await api.artist("ar");
+      await api.artistAlbums("ar", "album");
+    }
+    expect(calls).toHaveLength(2);
+    api.forget();
+    await api.artist("ar");
+    expect(calls).toHaveLength(3);
+  });
+});

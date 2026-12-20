@@ -2,6 +2,7 @@
 import { Budget } from "./budget";
 import * as m from "./models";
 import { OAuthError } from "./oauth";
+import { Recent } from "./recent";
 import type { TokenKind } from "./types";
 
 const BASE = "https://api.spotify.com/v1";
@@ -95,6 +96,10 @@ export class WebApi {
   readonly budget: Budget;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
+  // Catalogue pages hardly change: going back to one needn't spend requests again.
+  readonly #albums = new Recent<m.Album>();
+  readonly #artists = new Recent<m.Artist>();
+  readonly #releases = new Recent<m.Paging<m.AlbumSummary>>();
 
   constructor(private readonly auth: TokenSource, o: WebApiOptions = {}) {
     this.base = o.base ?? BASE;
@@ -196,20 +201,30 @@ export class WebApi {
     return m.followedArtists(await this.getJson(`/me/following?type=artist&limit=50${a}`, o));
   }
 
-  async album(id: string, o: Opts = {}) {
-    const a = m.album(await this.getJson(`/albums/${id}`, o));
-    if (a.tracks) fillAlbum(a.tracks.items, m.albumToRef(a));
-    return a;
+  /** Drops remembered albums and artists (on log-out). */
+  forget(): void {
+    this.#albums.clear();
+    this.#artists.clear();
+    this.#releases.clear();
   }
+  album = (id: string, o: Opts = {}) =>
+    this.#albums.get(id, async () => {
+      const a = m.album(await this.getJson(`/albums/${id}`, o));
+      if (a.tracks) fillAlbum(a.tracks.items, m.albumToRef(a));
+      return a;
+    });
   async albumTracks(id: string, offset = 0, o: Opts = {}) {
-    const a = m.album(await this.getJson(`/albums/${id}`, o));
+    const a = await this.album(id, o);
     const page = m.paging(await this.getJson(`/albums/${id}/tracks?limit=50&offset=${offset}`, o), m.track);
     fillAlbum(page.items, m.albumToRef(a));
     return page;
   }
-  artist = async (id: string, o: Opts = {}) => m.artist(await this.getJson(`/artists/${id}`, o));
-  artistAlbums = async (id: string, groups: string, offset = 0, o: Opts = {}) =>
-    m.paging(await this.getJson(`/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=20&offset=${offset}`, o), m.albumSummary);
+  artist = (id: string, o: Opts = {}) =>
+    this.#artists.get(id, async () => m.artist(await this.getJson(`/artists/${id}`, o)));
+  artistAlbums = (id: string, groups: string, offset = 0, o: Opts = {}) => {
+    const path = `/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=20&offset=${offset}`;
+    return this.#releases.get(path, async () => m.paging(await this.getJson(path, o), m.albumSummary));
+  };
   recentlyPlayed = async (o: Opts = {}) =>
     m.paging(await this.getJson("/me/player/recently-played?limit=50", o), m.playHistory).items;
   topArtists = async (o: Opts = {}) =>
