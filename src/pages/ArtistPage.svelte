@@ -4,6 +4,7 @@
   import { api, type AlbumSummary, type Artist, type Paging, type Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
+  import { plays } from "../lib/plays.svelte";
   import { library } from "../lib/library.svelte";
   import { notify } from "../lib/notify.svelte";
   import { router } from "../lib/router.svelte";
@@ -112,6 +113,12 @@
     }
   }
 
+  $effect(() => {
+    const uris = (top ?? []).map((t) => t.uri);
+    untrack(() => plays.ensure(uris));
+  });
+  const playsColumn = $derived(plays.column(top ?? []));
+
   const following = $derived(artist ? likes.has(artist.uri) : false);
   const shownTop = $derived((top ?? []).slice(0, showAllTop ? 10 : 5));
   const topUris = $derived((top ?? []).map((t) => t.uri));
@@ -186,7 +193,7 @@
             <p class="note">Loading popular songs…</p>
           {:else}
             <div class="flush">
-              <TrackTable tracks={shownTop} showHeader={false} showAlbum={false} showArtists={false} regions
+              <TrackTable tracks={shownTop} showHeader={false} showAlbum={false} showArtists={false} extra={playsColumn} regions
                 onplay={(t) => run(api.playTracks(topUris, t.uri))} ontoggle={() => run(api.togglePlay())} />
             </div>
             {#if top.length > 5}

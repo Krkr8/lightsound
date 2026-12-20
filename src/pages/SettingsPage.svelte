@@ -109,7 +109,7 @@
       <div class="row">
         <div class="text">
           <span class="row-label">Artist and playlist details</span>
-          <span class="desc">Popular songs on artist pages and playlists you follow but don't own.</span>
+          <span class="desc">Popular songs on artist pages, play counts, and playlists you follow but don't own.</span>
         </div>
         <button class="outline" disabled={detailsConnected || connecting} onclick={connectDetails}>
           {detailsConnected ? "Connected" : connecting ? "Waiting for the browser…" : "Connect"}

@@ -53,6 +53,7 @@ function fake(
       artistTopTracks: vi.fn(async () => [metaTrack]),
       playlistTracks: vi.fn(async (_id: string, offset: number, limit: number) => ({ items: [metaTrack], total: 1, offset, limit, next: null })),
       hasPlaylist: vi.fn(() => false),
+      trackPlays: vi.fn(async (uris: string[]) => uris.map(() => 7)),
       forget: vi.fn(),
     },
     poke: vi.fn(),
@@ -361,6 +362,10 @@ describe("metadata fallbacks", () => {
     vi.mocked(ctx.meta.hasPlaylist).mockReturnValue(true);
     expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ offset: 100 });
     expect(calls).toEqual([]);
+  });
+  it("track_plays needs the metadata sign-in", async () => {
+    await expect(run(fake().ctx, "track_plays", { uris: ["u"] })).rejects.toBe("Playback is not connected yet.");
+    expect(await run(fake({ tokens: meta }).ctx, "track_plays", { uris: ["u", "v"] })).toEqual([7, 7]);
   });
   it("other Web API errors are not hidden", async () => {
     const { ctx } = fake({ tokens: meta, api: { playlistItems: async () => { throw ApiError.http(500, "x"); } } });

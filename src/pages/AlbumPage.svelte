@@ -4,6 +4,7 @@
   import { api, type Album, type AlbumSummary, type Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
+  import { plays } from "../lib/plays.svelte";
   import { library } from "../lib/library.svelte";
   import { notify } from "../lib/notify.svelte";
   import { router } from "../lib/router.svelte";
@@ -83,6 +84,12 @@
 
   let view = $state<TrackView>("list");
 
+  $effect(() => {
+    const uris = tracks.map((t) => t.uri);
+    untrack(() => plays.ensure(uris));
+  });
+  const playsColumn = $derived(plays.column(tracks));
+
   function albumMenu(e: MouseEvent) {
     if (!album) return;
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -151,7 +158,7 @@
     {/snippet}
     {#snippet tools()}<TrackTools bind:view sortable={false} />{/snippet}
     {#if album}
-      <TrackTable {tracks} {view} regions showCover={false} showAlbum={false}
+      <TrackTable {tracks} {view} regions showCover={false} showAlbum={false} extra={playsColumn} extraLabel="Plays"
         onplay={(t) => album && run(api.playContext(album.uri, t.uri))} ontoggle={() => run(api.togglePlay())} />
       {#if loadingMore}<p class="loading">Loading songs…</p>{/if}
 

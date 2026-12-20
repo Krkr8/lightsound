@@ -28,6 +28,7 @@
     view = "list",
     regions = false,
     extra,
+    extraLabel = "",
   }: {
     tracks: Track[];
     onplay: (t: Track) => void;
@@ -49,6 +50,7 @@
     regions?: boolean;
     /** Text for a middle column instead of album/date (e.g. play counts); not shown when narrow. */
     extra?: (t: Track) => string;
+    extraLabel?: string;
   } = $props();
 
   let selected = $state<string | null>(null);
@@ -163,7 +165,7 @@
     <div class="row head" role="row" aria-rowindex={1} style:grid-template-columns={template} data-region={r("tl-header")}>
       {#if showNumber}<span class="num" role="columnheader" data-region={r("tl-head-index")}>#</span>{/if}
       <span role="columnheader"><span data-region={r("tl-head-title:text")}>Title</span></span>
-      {#if cols.album}<span role="columnheader">{extra ? "" : "Album"}</span>{/if}
+      {#if cols.album}<span role="columnheader">{extra ? extraLabel : "Album"}</span>{/if}
       {#if cols.added}<span role="columnheader">Date added</span>{/if}
       <span class="last" role="columnheader" aria-label="Duration"><span class="clock" data-region={r("tl-head-duration")}><Clock3 size={16} /></span></span>
     </div>

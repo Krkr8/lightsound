@@ -43,7 +43,7 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `electron/tokens.ts` | Token store, encrypted with the desktop keyring. |
 | `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
-| `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists. |
+| `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists, total plays. |
 | `core/recent.ts` | Short-lived memory of albums, artists and similar results. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
 | `core/settings.ts`, `electron/settingsFile.ts` | Settings model (shared) and `settings.json` in the config folder (Linux). |
@@ -97,8 +97,8 @@ for one (see [setup.md](setup.md)).
 A second, optional sign-in ("artist and playlist details") uses the client ID of Spotify's own
 desktop app, with the redirect `http://127.0.0.1:8989/login`. Its token is stored and refreshed
 the same way. It exists to read an artist's top tracks and
-the contents of playlists you follow but don't own from Spotify's internal endpoints, because
-the Web API stopped serving both in 2026. That path is unofficial. Nothing else depends on it.
+songs' total plays, and the contents of playlists you follow but don't own
+from Spotify's internal endpoints, because the Web API doesn't serve them (any more). That path is unofficial. Nothing else depends on it.
 
 0.x users: on first start the app reads the old settings file, which keeps its place and format,
 and moves the old keyring entry into `safeStorage` once. If either step fails, it shows the
@@ -153,9 +153,9 @@ search, the queue and the device list. Creating playlists, adding songs and liki
 API calls too. The home page is built from what the API still offers: recently played, your top
 artists and songs, and your playlists.
 
-`core/metadata/client.ts` asks the internal service for up to 100 songs in one request. If a batch
-fails it looks the songs up one by one, 8 at a time. A playlist's song order is downloaded when its
-first page opens and reused for the later pages.
+`core/metadata/client.ts` asks the internal service for up to 100 songs in one request (song
+details, or total plays). If a batch fails it looks the songs up one by one, 8 at a time. A
+playlist's song order is downloaded when its first page opens and reused for the later pages.
 
 Albums, artists, their releases and popular songs are remembered for 30 minutes
 (`core/recent.ts`), so going back to a page makes no requests for them. Playlists and Liked Songs

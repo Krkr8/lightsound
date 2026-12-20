@@ -1,6 +1,6 @@
 /**
  * Spotify's metadata service (spclient), for data the 2026 Web API no longer serves to
- * development-mode apps: an artist's top tracks and the
+ * development-mode apps: an artist's top tracks, songs' total plays, and the
  * contents of playlists the user only follows. Ported from 0.x `player/meta.rs`, which reached the same data through librespot.
  *
  * Requests need only `Authorization: Bearer <token>` from the metadata sign-in (the Spotify
@@ -16,6 +16,7 @@ const B62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const BATCH_PATH = "/extended-metadata/v0/extended-metadata";
 /** What a batch request can ask for, from Spotify's ExtensionKind list. */
 const TRACK_DETAILS = 10;
+const TRACK_PLAYS = 185;
 /** Songs per batch request. */
 const BATCH = 100;
 /** Parallel single track lookups, as in 0.x; only used when a batch request fails. */
@@ -126,6 +127,7 @@ export function batchEntries(buf: Uint8Array): Map<string, Uint8Array> {
   return out;
 }
 
+const count = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null);
 const ID = /^[0-9A-Za-z]{22}$/;
 const TRACK_URI = /^spotify:track:[0-9A-Za-z]{22}$/;
 
@@ -216,6 +218,12 @@ export class MetadataClient {
       if (e instanceof MetadataError && e.status === 401) throw e;
     }
     return this.tracksByGid(gids);
+  }
+
+  /** Total plays per song, in the order asked for; null where Spotify shows none. */
+  async trackPlays(uris: string[]): Promise<(number | null)[]> {
+    const found = await this.batch([...new Set(uris.filter((u) => TRACK_URI.test(u)))], TRACK_PLAYS);
+    return uris.map((u) => (found.has(u) ? count(new Message(found.get(u)!).uint(3)) : null));
   }
 
   /**

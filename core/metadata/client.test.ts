@@ -231,6 +231,16 @@ describe("batched requests", () => {
     expect(paths).toHaveLength(4);
   });
 
+  it("reads total plays in the order asked, 100 per request", async () => {
+    const uri = (i: number) => `spotify:track:${gidToId(i.toString(16).padStart(32, "0"))}`;
+    const n = new Map(Array.from({ length: 150 }, (_, i) => [uri(i), i]));
+    const { c, batches } = batching((u) => (n.get(u) === 3 ? null : writeUint(3, 3_320_951_284 + n.get(u)!)));
+    const got = await c.trackPlays([...n.keys(), "spotify:local:x"]);
+    expect(batches.map((b) => b.length)).toEqual([100, 50]);
+    expect(batches[0][0].kind).toBe(185);
+    expect(got).toHaveLength(151);
+    expect([got[0], got[3], got[149], got[150]]).toEqual([3_320_951_284, null, 3_320_951_433, null]);
+  });
 });
 
 // Ported from 0.x commands.rs playlist_source_tests.

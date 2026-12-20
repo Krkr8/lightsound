@@ -40,9 +40,9 @@ rename it in Settings), so you can also start music on it from your phone.
 
 ## The optional second sign-in
 
-Spotify's Web API no longer gives apps in development mode an artist's popular songs, or the
-songs of playlists you follow but don't own. Step 2 (also under **Settings → Account**) signs
-in a second time, using the client ID of Spotify's own desktop app, and reads those two things
+Spotify's Web API doesn't give apps in development mode an artist's popular songs, the songs of
+playlists you follow but don't own, or how often a song has been played. Step 2 (also under **Settings → Account**) signs
+in a second time, using the client ID of Spotify's own desktop app, and reads those things
 from Spotify's internal servers. This is an unofficial path: Spotify may block it, and its terms
 may not allow it. Skip it if that bothers you; playback and everything else work without it.
 
