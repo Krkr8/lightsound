@@ -43,6 +43,7 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `electron/tokens.ts` | Token store, encrypted with the desktop keyring. |
 | `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
+| `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
 | `core/settings.ts`, `electron/settingsFile.ts` | Settings model (shared) and `settings.json` in the config folder (Linux). |
 | `electron/migrate.ts` | One-time move of the 0.x sign-in. |
@@ -150,6 +151,10 @@ Everything you browse comes from the Spotify Web API: playlists, albums, artists
 search, the queue and the device list. Creating playlists, adding songs and liking songs are Web
 API calls too. The home page is built from what the API still offers: recently played, your top
 artists and songs, and your playlists.
+
+`core/metadata/client.ts` asks the internal service for up to 100 songs in one request. If a batch
+fails it looks the songs up one by one, 8 at a time. A playlist's song order is downloaded when its
+first page opens and reused for the later pages.
 
 ## Lyrics
 

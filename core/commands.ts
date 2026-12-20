@@ -44,7 +44,7 @@ export interface Ctx {
   runtime: Runtime;
   lyrics: Pick<LyricsClient, "get">;
   /** Spotify's metadata service, for data the Web API no longer serves (needs the metadata sign-in). */
-  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks">;
+  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks" | "hasPlaylist" | "forget">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
   /** Polls every 5 s for a minute (Devices panel opened, playback transferred). */
@@ -169,6 +169,7 @@ export const registry: Record<string, Command> = {
   cancel_login: async (_a, ctx) => ctx.login.cancel(),
   log_out: async (_a, ctx) => {
     ctx.tokens.clear();
+    ctx.meta.forget();
     ctx.runtime.engineDeviceId = null;
     ctx.runtime.remoteActive = false;
     ctx.runtime.lastState = null;
@@ -277,6 +278,8 @@ export const registry: Record<string, Command> = {
   playlist_tracks: async (a, ctx) => {
     const id = str(a, "id");
     const offset = num(a, "offset", 0);
+    // The Web API couldn't list this one's first page, so it can't list the next ones either.
+    if (offset > 0 && ctx.meta.hasPlaylist(id) && ctx.tokens.load("metadata")) return ctx.meta.playlistTracks(id, offset, META_PAGE);
     let page;
     try {
       page = await ctx.api.playlistItems(id, offset);

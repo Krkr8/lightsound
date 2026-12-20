@@ -52,6 +52,8 @@ function fake(
     meta: {
       artistTopTracks: vi.fn(async () => [metaTrack]),
       playlistTracks: vi.fn(async (_id: string, offset: number, limit: number) => ({ items: [metaTrack], total: 1, offset, limit, next: null })),
+      hasPlaylist: vi.fn(() => false),
+      forget: vi.fn(),
     },
     poke: vi.fn(),
     burst: vi.fn(),
@@ -281,6 +283,7 @@ describe("sign-in and settings", () => {
     const { ctx, stored } = fake({ tokens: { webapi: goodToken, metadata: goodToken } });
     await run(ctx, "log_out");
     expect(stored).toEqual({});
+    expect(ctx.meta.forget).toHaveBeenCalled();
     expect(ctx.settings.get().client_id).toBeNull();
     expect(ctx.runtime.engineDeviceId).toBeNull();
   });
@@ -351,6 +354,12 @@ describe("metadata fallbacks", () => {
       expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ items: [metaTrack], offset: 100 });
       expect(ctx.meta.playlistTracks).toHaveBeenCalledWith("p", 100, 100);
     }
+  });
+  it("later pages of a playlist the metadata service listed skip the Web API", async () => {
+    const { ctx, calls } = fake({ tokens: meta });
+    vi.mocked(ctx.meta.hasPlaylist).mockReturnValue(true);
+    expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ offset: 100 });
+    expect(calls).toEqual([]);
   });
   it("other Web API errors are not hidden", async () => {
     const { ctx } = fake({ tokens: meta, api: { playlistItems: async () => { throw ApiError.http(500, "x"); } } });
