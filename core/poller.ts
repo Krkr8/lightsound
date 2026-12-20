@@ -7,11 +7,14 @@ export const BURST_MS = 5_000;
 export const BURST_FOR_MS = 60_000;
 /** Spotify needs a moment before it reports what a command changed. */
 export const POKE_MS = 400;
+/** How long after a song should have ended to look for the next one. */
+export const SONG_END_MS = 1_000;
 
 /**
  * How long to wait before the next automatic poll; null means paused.
  * Burst (Devices panel opened or playback transferred) 5 s; this computer playing 60 s;
  * visible and idle 45 s; hidden and idle paused; rate-limited waits until `blockedUntil`.
+ * With the window visible, the end of another device's song (`songEndsIn`) brings the poll forward.
  */
 export function nextPollDelay(s: {
   visible: boolean;
@@ -19,6 +22,7 @@ export function nextPollDelay(s: {
   burstUntil: number;
   blockedUntil: number | null;
   now: number;
+  songEndsIn?: number | null;
 }): number | null {
   let base: number | null;
   if (s.now < s.burstUntil) base = BURST_MS;
@@ -26,6 +30,7 @@ export function nextPollDelay(s: {
   else if (s.visible) base = IDLE_MS;
   else base = null;
   if (base === null) return null;
+  if (s.visible && s.songEndsIn != null) base = Math.min(base, s.songEndsIn);
   if (s.blockedUntil !== null && s.blockedUntil > s.now) return Math.max(base, s.blockedUntil - s.now);
   return base;
 }
@@ -58,6 +63,8 @@ export class Poller {
   private pokePending = false;
   /** A command went out while a poll was running: its answer may be older than the command. */
   private outdated = false;
+  /** The song whose end was already waited for; one early poll per song, even if it seems stuck there. */
+  private endedUri: string | null = null;
   private readonly now: () => number;
 
   constructor(private readonly d: PollerDeps) {
@@ -122,11 +129,23 @@ export class Poller {
     if (!this.running) return;
     if (this.pokePending) return;
     this.clear();
-    const delay = nextPollDelay(this.state());
-    if (delay === null) return;
+    const usual = nextPollDelay(this.state());
+    if (usual === null) return;
+    const song = this.remoteSong();
+    const delay = nextPollDelay({ ...this.state(), songEndsIn: song && song.endsAt + SONG_END_MS - this.lastPollAt })!;
+    const early = delay < usual ? song!.uri : null;
     // Timed from the last poll, so state changes never postpone it.
     const wait = Math.max(0, this.lastPollAt + delay - this.now());
-    this.timer = setTimeout(() => void this.tick(), wait);
+    this.timer = setTimeout(() => {
+      if (early) this.endedUri = early;
+      void this.tick();
+    }, wait);
+  }
+  /** The song another device is playing and when it ends, unless its end was already waited for. */
+  private remoteSong(): { uri: string; endsAt: number } | null {
+    const s = this.d.runtime.remoteActive ? this.d.runtime.lastState : null;
+    if (!s?.playing || !s.trackUri || s.durationMs <= 0 || s.trackUri === this.endedUri) return null;
+    return { uri: s.trackUri, endsAt: s.updatedAtMs + s.durationMs - s.positionMs };
   }
 
   private async tick(): Promise<void> {
@@ -154,6 +173,7 @@ export class Poller {
     if (other) {
       rt.remoteActive = true;
       rt.lastState = toPlayerState(other, this.now());
+      if (rt.lastState.trackUri !== this.endedUri) this.endedUri = null;
       this.d.emit("player-state", rt.lastState);
     } else if (rt.remoteActive) {
       rt.remoteActive = false;

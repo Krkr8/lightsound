@@ -193,6 +193,42 @@ describe("Poller", () => {
     p.stop();
   });
 
+  it("looks for the next song when another device's song ends, once per song", async () => {
+    const { p, rt, current } = setup();
+    const song = (id: string, progress: number) => ({
+      ...cp("phone"), progress_ms: progress, item: { type: "track", id, name: id, uri: `spotify:track:${id}`, duration_ms: 200_000 },
+    });
+    current.mockResolvedValue(song("a", 180_000) as never);
+    p.start();
+    await vi.advanceTimersByTimeAsync(45_000); // 20 s of "a" left
+    current.mockResolvedValue(song("b", 1_000) as never);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(rt.lastState?.trackUri).toBe("spotify:track:a");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(rt.lastState?.trackUri).toBe("spotify:track:b");
+    expect(current).toHaveBeenCalledTimes(2);
+    // "c" seems stuck at its end: one early poll, then the usual 45 s.
+    current.mockResolvedValue(song("c", 200_000) as never);
+    await vi.advanceTimersByTimeAsync(45_000 + 1_000);
+    expect(current).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(current).toHaveBeenCalledTimes(4);
+    p.stop();
+  });
+  it("doesn't poll for a song's end while hidden or paused", async () => {
+    for (const hide of [true, false]) {
+      const { p, rt, current } = setup();
+      p.setVisible(!hide);
+      p.start();
+      rt.remoteActive = true;
+      rt.lastState = blank({ trackUri: "a", playing: hide, positionMs: 0, durationMs: 5_000, updatedAtMs: Date.now() });
+      p.setLocalPlaying(true); // schedules again
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(current).not.toHaveBeenCalled();
+      p.stop();
+    }
+  });
+
   it("a failed poll is ignored", async () => {
     const { p, current } = setup();
     p.burst();

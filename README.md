@@ -76,7 +76,7 @@ playlist details in Settings to see this." Playback doesn't depend on it.
 Apps in development mode share a daily request quota that Spotify doesn't publish. When it runs
 out, Spotify refuses requests for many hours. LightSound keeps its own background requests to
 about 150 an hour (the 0.x version made about 720): it checks for playback on other devices
-every 45 seconds while the window is open and idle, every 60 seconds while this computer plays,
+every 45 seconds while the window is open and idle, when a song on another device ends, every 60 seconds while this computer plays,
 and not at all while the window is hidden or minimized and nothing plays. If Spotify does limit requests, the
 app says "Spotify is limiting requests until HH:MM" and stops background requests until then.
 
