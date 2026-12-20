@@ -142,15 +142,38 @@ function showChange(ctx: Ctx, local: boolean, change: Partial<PlayerState>): () 
   };
 }
 
+/** The last playback command of each app (tests make several), while it is on its way. */
+const last = new WeakMap<Runtime, Promise<unknown>>();
+/** A command that takes longer than this no longer holds back the next one. */
+const IN_ORDER_MS = 3_000;
+
+/**
+ * Sends playback commands one after another. Sent together, a slow "play" can arrive after the
+ * "pause" pressed later, and the music keeps playing.
+ */
+async function inOrder(rt: Runtime, request: () => Promise<void>): Promise<void> {
+  const before = last.get(rt);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const mine = before
+    ? Promise.race([before.catch(() => {}), new Promise((r) => { timer = setTimeout(r, IN_ORDER_MS); })]).then(() => { clearTimeout(timer); return request(); })
+    : request();
+  last.set(rt, mine);
+  try {
+    await mine;
+  } finally {
+    if (last.get(rt) === mine) last.delete(rt);
+  }
+}
+
 /**
  * Sends a Web API playback command and shows `change` right away. Another device's real state is
  * read once it has accepted the command.
  */
-async function send(ctx: Ctx, t: ReturnType<typeof target>, request: Promise<void>, change?: Partial<PlayerState>): Promise<void> {
+async function send(ctx: Ctx, t: ReturnType<typeof target>, request: () => Promise<void>, change?: Partial<PlayerState>): Promise<void> {
   const done = t.local ? () => {} : ctx.sending();
   const undo = change ? showChange(ctx, t.local, change) : () => {};
   try {
-    await request;
+    await inOrder(ctx.runtime, request);
   } catch (e) {
     undo();
     throw e;
@@ -164,7 +187,7 @@ const seekTarget = (a: Args): number => Math.max(0, num(a, "positionMs"));
 /** Transport control: this computer's player gets an `engine-command`, anything else the Web API. */
 function control(
   op: "toggle" | "next" | "prev" | "seek",
-  remote: (ctx: Ctx, a: Args) => Promise<void>,
+  remote: (ctx: Ctx, a: Args) => () => Promise<void>,
   o: { value?: (a: Args) => number; change?: (ctx: Ctx, a: Args) => Partial<PlayerState> } = {},
 ): Command {
   return async (a, ctx) => {
@@ -267,17 +290,17 @@ export const registry: Record<string, Command> = {
       trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
       positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null,
     },
-  toggle_play: control("toggle", async (ctx) =>
-    ctx.runtime.lastState?.playing ? ctx.api.pauseOn(null) : ctx.api.playOn(null),
+  toggle_play: control("toggle",
+    (ctx) => (ctx.runtime.lastState?.playing ? () => ctx.api.pauseOn(null) : () => ctx.api.playOn(null)), // decided now, sent in turn
     { change: (ctx) => ({ playing: !ctx.runtime.lastState?.playing }) },
   ),
-  next: control("next", (ctx) => ctx.api.nextOn(null)),
-  prev: control("prev", (ctx) => ctx.api.previousOn(null)),
-  seek: control("seek", (ctx, a) => ctx.api.seekOn(null, seekTarget(a)), { value: seekTarget, change: (_ctx, a) => ({ positionMs: seekTarget(a) }) }),
+  next: control("next", (ctx) => () => ctx.api.nextOn(null)),
+  prev: control("prev", (ctx) => () => ctx.api.previousOn(null)),
+  seek: control("seek", (ctx, a) => { const to = seekTarget(a); return () => ctx.api.seekOn(null, to); }, { value: seekTarget, change: (_ctx, a) => ({ positionMs: seekTarget(a) }) }),
   set_volume: async (a, ctx) => {
     const volume = Math.min(65535, Math.max(0, Math.round(num(a, "volume"))));
     const t = target(ctx);
-    if (!t.local) return send(ctx, t, ctx.api.volumeOn(null, volumePercent(volume)), { volume });
+    if (!t.local) return send(ctx, t, () => ctx.api.volumeOn(null, volumePercent(volume)), { volume });
     ctx.emit("engine-command", { op: "volume", value: volume });
     showChange(ctx, true, { volume });
     // The saved volume is this computer's: it starts the player with it next time.
@@ -285,23 +308,26 @@ export const registry: Record<string, Command> = {
   },
   play_context: async (a, ctx) => {
     const t = target(ctx);
-    await send(ctx, t, ctx.api.playOn(t.device, playBody(str(a, "contextUri"), [], optStr(a, "trackUri"))));
+    const body = playBody(str(a, "contextUri"), [], optStr(a, "trackUri"));
+    await send(ctx, t, () => ctx.api.playOn(t.device, body));
   },
   play_tracks: async (a, ctx) => {
     const uris = strs(a, "uris");
     if (uris.length === 0) throw new Error("Nothing to play.");
     const t = target(ctx);
-    await send(ctx, t, ctx.api.playOn(t.device, playBody(null, uris, optStr(a, "startUri"))));
+    const body = playBody(null, uris, optStr(a, "startUri"));
+    await send(ctx, t, () => ctx.api.playOn(t.device, body));
   },
   set_shuffle: async (a, ctx) => {
     const t = target(ctx);
-    await send(ctx, t, ctx.api.shuffleOn(t.device, bool(a, "on")), { shuffle: bool(a, "on") });
+    const on = bool(a, "on");
+    await send(ctx, t, () => ctx.api.shuffleOn(t.device, on), { shuffle: on });
   },
   set_repeat: async (a, ctx) => {
     const mode = str(a, "mode");
     if (mode !== "off" && mode !== "context" && mode !== "track") throw bad("mode");
     const t = target(ctx);
-    await send(ctx, t, ctx.api.repeatOn(t.device, mode), { repeat: mode });
+    await send(ctx, t, () => ctx.api.repeatOn(t.device, mode), { repeat: mode });
   },
   queue: async (a, ctx) => ctx.api.queue(auto(a)),
   add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),

@@ -183,6 +183,43 @@ describe("remote controls use the Web API on the active device", () => {
       vi.useRealTimers();
     }
   });
+  it("commands arrive in the order they were given, even when one is slow or fails", async () => {
+    const started: string[] = [];
+    const finish: Record<string, (ok: boolean) => void> = {};
+    const slow = (name: string) => () => new Promise<void>((res, rej) => {
+      started.push(name);
+      finish[name] = (ok) => (ok ? res() : rej(new Error("x")));
+    });
+    const { ctx } = fake({ remote: true, api: { pauseOn: slow("pause"), playOn: slow("play"), nextOn: slow("next") } });
+    ctx.runtime.lastState = { playing: true, positionMs: 0, updatedAtMs: Date.now(), durationMs: 9e9, volume: 5 } as PlayerState;
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const all = ["toggle_play", "toggle_play", "next"].map((c) => run(ctx, c).catch(() => {}));
+    await tick();
+    expect(started).toEqual(["pause"]);
+    finish.pause(true);
+    await tick();
+    expect(started).toEqual(["pause", "play"]);
+    finish.play(false);
+    await tick();
+    expect(started).toEqual(["pause", "play", "next"]);
+    finish.next(true);
+    await Promise.all(all);
+  });
+  it("a command that never finishes holds the next one for 3 s at most", async () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx, calls } = fake({ remote: true, api: { nextOn: () => new Promise(() => {}) } });
+      void run(ctx, "next");
+      const second = run(ctx, "prev");
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(calls.map((c) => c[0])).toEqual(["nextOn"]);
+      await vi.advanceTimersByTimeAsync(200);
+      await second;
+      expect(calls.map((c) => c[0])).toEqual(["nextOn", "previousOn"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("takes the change back when the command fails, unless something newer is shown", async () => {
     const state = { playing: true, positionMs: 0, updatedAtMs: Date.now(), durationMs: 9e9, volume: 5, shuffle: false, repeat: "off" } as PlayerState;
     const failing = { remote: true, api: { shuffleOn: async () => { throw new Error("x"); } } };
