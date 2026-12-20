@@ -71,7 +71,7 @@
 
       <li class:done={local.streaming || skipped}>
         <h2>2. Connect artist and playlist details (optional)</h2>
-        <p>Your browser opens Spotify's sign-in. This lets {APP_NAME} show artist top tracks and more playlist details. You can skip it.</p>
+        <p>Your browser opens Spotify's sign-in. This lets {APP_NAME} show artist top tracks, monthly listeners, play counts and more playlist details. You can skip it.</p>
         <div class="row">
           <button class="btn" disabled={busy !== null || local.streaming} onclick={() => step("playback", api.connectPlayback)}>
             {local.streaming ? "Connected" : busy === "playback" ? "Waiting for the browser…" : "Connect"}

@@ -171,6 +171,10 @@ export const api = {
     invoke<Paging<AlbumSummary>>("artist_albums", { id, groups, offset }),
   /** From Spotify's metadata service (the Web API endpoint was removed). Needs the optional details sign-in. */
   artistTopTracks: (id: string) => invoke<Track[]>("artist_top_tracks", { id }),
+  /** Total plays per track URI, in the same order; null where Spotify shows none. Needs the optional details sign-in. */
+  trackPlays: (uris: string[]) => invoke<(number | null)[]>("track_plays", { uris }),
+  /** An artist's exact monthly listeners; null if Spotify doesn't show them. Needs the optional details sign-in. */
+  artistListeners: (id: string) => invoke<number | null>("artist_listeners", { id }),
   recentlyPlayed: () => invoke<PlayHistory[]>("recently_played"),
   topArtists: () => invoke<Artist[]>("top_artists"),
   topTracks: () => invoke<Track[]>("top_tracks"),

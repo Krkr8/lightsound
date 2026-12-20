@@ -14,7 +14,8 @@
   let { id, onerror }: { id: string; onerror: (msg: string) => void } = $props();
 
   let playlist = $state<Playlist | null>(null);
-  let tracks = $state<Track[]>([]);
+  // Raw: the list is only ever replaced, and deep tracking of every song is slow on long lists.
+  let tracks = $state.raw<Track[]>([]);
   let total = $state(0);
   let nextOffset = $state<number | null>(0);
   let loadingMore = $state(false);

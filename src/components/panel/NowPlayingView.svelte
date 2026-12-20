@@ -4,12 +4,13 @@
   import { player } from "../../lib/player.svelte";
   import { queue } from "../../lib/queue.svelte";
   import { likes } from "../../lib/likes.svelte";
+  import { plays } from "../../lib/plays.svelte";
   import { library } from "../../lib/library.svelte";
   import { notify } from "../../lib/notify.svelte";
   import { ui } from "../../lib/ui.svelte";
   import { router } from "../../lib/router.svelte";
   import { addOrSave, goToUri } from "../../lib/actions";
-  import { bestImage } from "../../lib/format";
+  import { bestImage, formatCount } from "../../lib/format";
   import { overlayScroll } from "../../lib/scrollbar";
   import Cover from "../Cover.svelte";
   import ArtistLinks from "../ArtistLinks.svelte";
@@ -19,6 +20,22 @@
 
   const s = $derived(player.state);
   const liked = $derived(s.trackUri ? likes.has(s.trackUri) : false);
+  // Primitives: the state object is replaced on every player event.
+  const trackUri = $derived(player.state.trackUri);
+  $effect(() => {
+    const uri = trackUri;
+    untrack(() => { if (uri) plays.ensure([uri]); });
+  });
+  const trackPlays = $derived(plays.get(trackUri));
+
+  const artistId = $derived(player.state.artists[0]?.uri?.split(":")[2]);
+  let listeners = $state<number | null>(null);
+  $effect(() => {
+    const id = artistId;
+    listeners = null;
+    if (id) api.artistListeners(id).then((n) => { if (artistId === id) listeners = n; }, () => {});
+  });
+
   const next = $derived(queue.data?.queue[0] ?? null);
 
   // "About the artist": the first artist of the song, fetched once per artist.
@@ -56,6 +73,7 @@
           {#if s.albumUri}<button class="link" onclick={() => goToUri(s.albumUri)}>{s.title}</button>{:else}<span>{s.title}</span>{/if}
         </div>
         <div class="artists ellipsis" data-region="npv-artist:text"><ArtistLinks artists={s.artists} /></div>
+        {#if trackPlays !== null}<div class="count">{formatCount(trackPlays)} plays</div>{/if}
       </div>
       <button class="add" aria-label={liked ? "Add to playlist" : "Add to Liked Songs"} data-region="npv-add"
         onclick={(e) => s.trackUri && addOrSave(s.trackUri, e.currentTarget)}>
@@ -70,6 +88,7 @@
           <span data-region="npv-bio-avatar"><Cover src={bestImage(artist.images)} size={80} radius={40} /></span>
           <span class="bio-name" data-region="npv-artist-link:text">{artist.name}</span>
         </button>
+        {#if listeners !== null}<div class="count">{formatCount(listeners)} monthly listeners</div>{/if}
         <div class="bio-row">
           <span class="genres">{artist.genres.slice(0, 3).join(", ")}</span>
           <button class="follow" onclick={follow}>{following ? "Unfollow" : "Follow"}</button>
@@ -108,6 +127,7 @@
   .link { max-width: 100%; }
   .link:hover { text-decoration: underline; }
   .artists { font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text-2); }
+  .count { margin-top: var(--sp-4); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
   .add { flex: none; width: 24px; height: 48px; padding: 12px 0; display: grid; place-items: center; gap: 8px; border-radius: var(--radius-pill); color: var(--text-2); }
   .add:hover { color: var(--text); transform: scale(var(--hover-scale)); }
   .card { margin-top: var(--sp-24); padding: var(--sp-16); border-radius: var(--radius); background: var(--elevated); }

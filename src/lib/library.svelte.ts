@@ -1,6 +1,6 @@
 import { api, type Artist, type PlaylistSummary, type SavedAlbum, type UserProfile } from "./ipc";
 import { likes } from "./likes.svelte";
-import type { LibraryFilter } from "./collections";
+import { allPages, type LibraryFilter } from "./collections";
 import { loadLibraryPrefs, recentContextUris, saveLibraryPrefs, type LibraryPrefs } from "./librarySort";
 
 /** Data shared by the sidebar, home and top bar. */
@@ -24,38 +24,25 @@ class LibraryStore {
   async load(): Promise<void> {
     this.loading = true;
     this.error = null;
+    // Everything loads at once. A failure in one of these four only hides that part.
+    this.#loadAlbums().catch(() => {});
+    this.#loadArtists().catch(() => {});
+    api.savedTracks(0).then((p) => { this.likedTotal = p.total; }).catch(() => {});
+    api.recentlyPlayed().then((h) => { this.recent = recentContextUris(h); }).catch(() => {});
     try {
-      this.me = await api.me();
-      const all: PlaylistSummary[] = [];
-      let offset = 0;
-      for (;;) {
-        const page = await api.myPlaylists(offset);
-        all.push(...page.items);
-        if (!page.next || page.items.length === 0) break;
-        offset += page.items.length;
-      }
-      this.playlists = all;
+      await Promise.all([
+        api.me().then((me) => { this.me = me; }),
+        allPages((offset) => api.myPlaylists(offset)).then((all) => { this.playlists = all; }),
+      ]);
     } catch (e) {
       this.error = String(e);
     } finally {
       this.loading = false;
     }
-    // The rest of the library fills in behind the playlists; a failure there only hides that part.
-    this.#loadAlbums().catch(() => {});
-    this.#loadArtists().catch(() => {});
-    api.savedTracks(0).then((p) => { this.likedTotal = p.total; }).catch(() => {});
-    api.recentlyPlayed().then((h) => { this.recent = recentContextUris(h); }).catch(() => {});
   }
 
   async #loadAlbums(): Promise<void> {
-    const all: SavedAlbum[] = [];
-    let offset = 0;
-    for (;;) {
-      const page = await api.savedAlbums(offset);
-      all.push(...page.items);
-      if (!page.next || page.items.length === 0) break;
-      offset += page.items.length;
-    }
+    const all = await allPages((offset) => api.savedAlbums(offset));
     likes.mark(all.map((s) => s.album.uri), true);
     this.albums = all;
   }

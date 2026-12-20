@@ -52,6 +52,10 @@ function fake(
     meta: {
       artistTopTracks: vi.fn(async () => [metaTrack]),
       playlistTracks: vi.fn(async (_id: string, offset: number, limit: number) => ({ items: [metaTrack], total: 1, offset, limit, next: null })),
+      hasPlaylist: vi.fn(() => false),
+      trackPlays: vi.fn(async (uris: string[]) => uris.map(() => 7)),
+      monthlyListeners: vi.fn(async () => 46),
+      forget: vi.fn(),
     },
     poke: vi.fn(),
     burst: vi.fn(),
@@ -278,9 +282,11 @@ describe("sign-in and settings", () => {
     expect(ctx.signIn).toHaveBeenCalledTimes(1);
   });
   it("log_out forgets everything", async () => {
-    const { ctx, stored } = fake({ tokens: { webapi: goodToken, metadata: goodToken } });
+    const { ctx, stored, calls } = fake({ tokens: { webapi: goodToken, metadata: goodToken } });
     await run(ctx, "log_out");
     expect(stored).toEqual({});
+    expect(calls).toEqual([["forget"]]);
+    expect(ctx.meta.forget).toHaveBeenCalled();
     expect(ctx.settings.get().client_id).toBeNull();
     expect(ctx.runtime.engineDeviceId).toBeNull();
   });
@@ -351,6 +357,21 @@ describe("metadata fallbacks", () => {
       expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ items: [metaTrack], offset: 100 });
       expect(ctx.meta.playlistTracks).toHaveBeenCalledWith("p", 100, 100);
     }
+  });
+  it("later pages of a playlist the metadata service listed skip the Web API", async () => {
+    const { ctx, calls } = fake({ tokens: meta });
+    vi.mocked(ctx.meta.hasPlaylist).mockReturnValue(true);
+    expect(await run(ctx, "playlist_tracks", { id: "p", offset: 100 })).toMatchObject({ offset: 100 });
+    expect(calls).toEqual([]);
+  });
+  it("total plays and monthly listeners need the metadata sign-in", async () => {
+    const out = fake();
+    await expect(run(out.ctx, "track_plays", { uris: ["u"] })).rejects.toBe("Playback is not connected yet.");
+    await expect(run(out.ctx, "artist_listeners", { id: "x" })).rejects.toBe("Playback is not connected yet.");
+    expect(out.ctx.meta.monthlyListeners).not.toHaveBeenCalled();
+    const signedIn = fake({ tokens: meta });
+    expect(await run(signedIn.ctx, "track_plays", { uris: ["u", "v"] })).toEqual([7, 7]);
+    expect(await run(signedIn.ctx, "artist_listeners", { id: "x" })).toBe(46);
   });
   it("other Web API errors are not hidden", async () => {
     const { ctx } = fake({ tokens: meta, api: { playlistItems: async () => { throw ApiError.http(500, "x"); } } });

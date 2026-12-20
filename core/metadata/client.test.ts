@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { MetadataClient, MetadataError, decodeTrack, gidToId, idToGid, playlistSource, playlistUris } from "./client";
-import { Message, fields } from "./proto";
+import { MetadataClient, MetadataError, batchEntries, batchRequest, decodeTrack, gidToId, idToGid, playlistSource, playlistUris } from "./client";
+import { Message, fields, joinBytes, writeField, writeUint } from "./proto";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
 const ARTIST = fixture("artist.bin");
@@ -163,6 +163,113 @@ describe("MetadataClient", () => {
     const c = new MetadataClient({ token: async () => "tok", fetch: f });
     await expect(c.artistTopTracks("4Z8W4fKeB5YxbusRsdQVPb")).rejects.toMatchObject({ status: 403 });
     await expect(c.artistTopTracks("4Z8W4fKeB5YxbusRsdQVPb")).rejects.toBeInstanceOf(MetadataError);
+  });
+});
+
+const PL = "37i9dQZF1DXcBWIGoYBM5M";
+const RADIOHEAD = "4Z8W4fKeB5YxbusRsdQVPb";
+/** A batch response: `[uri, data]`, where null data means Spotify has nothing for that URI. */
+const batchBody = (kind: number, entries: [string, Uint8Array | null][]) =>
+  writeField(2, joinBytes([writeUint(2, kind), ...entries.map(([uri, data]) =>
+    writeField(3, joinBytes([writeField(2, uri), ...(data ? [writeField(3, joinBytes([writeField(1, "type"), writeField(2, data)]))] : [])])))]));
+const askedFor = (body: Uint8Array) => new Message(body).messages(2).map((e) => ({ uri: e.string(1)!, kind: e.message(2)!.uint(1)! }));
+
+describe("batched requests", () => {
+  /** Serves the playlist and answers batches in reverse order, as Spotify may. */
+  function batching(data: (uri: string) => Uint8Array | null) {
+    const paths: string[] = [];
+    const batches: { uri: string; kind: number }[][] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path.startsWith("/playlist/v2/")) return new Response(PLAYLIST.slice());
+      if (path.startsWith("/metadata/4/artist/")) return new Response(ARTIST.slice());
+      const asked = askedFor(init!.body as Uint8Array);
+      batches.push(asked);
+      return new Response(batchBody(asked[0].kind, asked.map((e): [string, Uint8Array | null] => [e.uri, data(e.uri)]).reverse()) as BodyInit);
+    }) as unknown as typeof fetch;
+    return { c: new MetadataClient({ token: async () => "tok", fetch: f }), paths, batches };
+  }
+
+  it("round-trips requests and responses", () => {
+    expect(askedFor(batchRequest(["a", "b"], 185))).toEqual([{ uri: "a", kind: 185 }, { uri: "b", kind: 185 }]);
+    expect([...batchEntries(batchBody(10, [["a", CREEP], ["b", null]]))].map(([u, d]) => [u, d.length])).toEqual([["a", CREEP.length]]);
+  });
+
+  it("lists a playlist page with two requests, later pages with one, in playlist order", async () => {
+    const uris = playlistUris(PLAYLIST);
+    const { c, paths, batches } = batching((u) => (u === uris[0] ? CREEP : u === uris[1] ? null : BABYDOLL));
+    expect(c.hasPlaylist(PL)).toBe(false);
+    const first = await c.playlistTracks(PL, 0, 30);
+    expect(paths).toEqual([`/playlist/v2/playlist/${PL}`, "/extended-metadata/v0/extended-metadata"]);
+    expect(batches[0].map((b) => b.uri)).toEqual(uris.slice(0, 30));
+    expect(first.items).toHaveLength(29); // the song Spotify has nothing for is skipped
+    expect(first.items.slice(0, 2).map((t) => t.name)).toEqual(["Creep", "Babydoll"]);
+    expect(c.hasPlaylist(PL)).toBe(true);
+    expect((await c.playlistTracks(PL, 30, 30)).items).toHaveLength(20);
+    expect(paths).toHaveLength(3);
+    // Opening it again downloads the playlist again: it may have changed.
+    await c.playlistTracks(PL, 0, 30);
+    expect(paths.filter((p) => p.startsWith("/playlist/"))).toHaveLength(2);
+  });
+
+  it("looks songs up one by one when the batch request fails", async () => {
+    const { f, seen } = server((p) =>
+      p.startsWith("/extended-metadata/") ? { status: 500 } : { status: 200, body: p.startsWith("/playlist/") ? PLAYLIST : BABYDOLL });
+    const c = new MetadataClient({ token: async () => "tok", fetch: f });
+    expect((await c.playlistTracks(PL, 0, 20)).items).toHaveLength(20);
+    expect(trackPaths(seen)).toHaveLength(20);
+  });
+
+  it("reopening an artist reuses the top songs", async () => {
+    const { c, paths } = batching(() => CREEP);
+    expect(await c.artistTopTracks(RADIOHEAD)).toHaveLength(10);
+    await c.artistTopTracks(RADIOHEAD);
+    expect(paths).toHaveLength(2);
+    c.forget();
+    await c.artistTopTracks(RADIOHEAD);
+    expect(paths).toHaveLength(4);
+  });
+
+  it("reads total plays in the order asked, 100 per request", async () => {
+    const uri = (i: number) => `spotify:track:${gidToId(i.toString(16).padStart(32, "0"))}`;
+    const n = new Map(Array.from({ length: 150 }, (_, i) => [uri(i), i]));
+    const { c, batches } = batching((u) => (n.get(u) === 3 ? null : writeUint(3, 3_320_951_284 + n.get(u)!)));
+    const got = await c.trackPlays([...n.keys(), "spotify:local:x"]);
+    expect(batches.map((b) => b.length)).toEqual([100, 50]);
+    expect(batches[0][0].kind).toBe(185);
+    expect(got).toHaveLength(151);
+    expect([got[0], got[3], got[149], got[150]]).toEqual([3_320_951_284, null, 3_320_951_433, null]);
+  });
+});
+
+describe("monthly listeners", () => {
+  function client(about: () => Response) {
+    const seen: string[] = [];
+    const f = (async (url: string) => {
+      seen.push(url);
+      return about();
+    }) as unknown as typeof fetch;
+    return { c: new MetadataClient({ token: async () => "tok", fetch: f }), seen };
+  }
+
+  it("come from the artist's about data, once per artist", async () => {
+    const { c, seen } = client(() => Response.json({ monthlyListeners: 12 }));
+    expect(await Promise.all([c.monthlyListeners(RADIOHEAD), c.monthlyListeners(RADIOHEAD)])).toEqual([12, 12]);
+    expect(seen).toEqual([`https://spclient.wg.spotify.com/creatorabout/v0/artist-insights/${RADIOHEAD}`]);
+  });
+  it("are null when Spotify shows none", async () => {
+    expect(await client(() => Response.json({})).c.monthlyListeners(RADIOHEAD)).toBeNull();
+  });
+  it("a failed request asks nowhere else and is not remembered", async () => {
+    const { c, seen } = client(() => new Response(null, { status: 404 }));
+    await expect(c.monthlyListeners(RADIOHEAD)).rejects.toThrow(MetadataError);
+    await expect(c.monthlyListeners(RADIOHEAD)).rejects.toThrow(MetadataError);
+    expect(seen).toHaveLength(2);
+    expect(seen.every((u) => u.startsWith("https://spclient.wg.spotify.com/"))).toBe(true);
+  });
+  it("rejects an id that isn't one", async () => {
+    await expect(client(() => new Response()).c.monthlyListeners("../x")).rejects.toThrow("Invalid Spotify id");
   });
 });
 

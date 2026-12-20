@@ -20,6 +20,9 @@ export function formatAddedAt(value: string, now = new Date()): string {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
+/** "46,769,492" */
+export const formatCount = (n: number): string => n.toLocaleString("en-US");
+
 export function joinArtists(artists: { name: string }[]): string {
   return artists.map((a) => a.name).join(", ");
 }

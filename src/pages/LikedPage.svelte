@@ -14,7 +14,8 @@
   import LikedArt from "../components/LikedArt.svelte";
   import TrackTable from "../components/TrackTable.svelte";
 
-  let saved = $state<SavedTrack[]>([]);
+  // Raw: the list is only ever replaced, and deep tracking of every song is slow on long lists.
+  let saved = $state.raw<SavedTrack[]>([]);
   let total = $state<number | null>(null);
   let next = $state<number | null>(0);
   let loading = $state(false);

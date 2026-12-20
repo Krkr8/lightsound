@@ -2,11 +2,14 @@
 import { Budget } from "./budget";
 import * as m from "./models";
 import { OAuthError } from "./oauth";
+import { Recent } from "./recent";
 import type { TokenKind } from "./types";
 
 const BASE = "https://api.spotify.com/v1";
 /** A Retry-After above this many seconds is treated as a quota block, not a pause. */
 const LONG_LIMIT_SECS = 60;
+/** Pause before a read whose connection failed is tried again. */
+const RETRY_MS = 300;
 
 export type ApiErrorKind = "unauthorized" | "rate-limited" | "http" | "network";
 
@@ -95,6 +98,10 @@ export class WebApi {
   readonly budget: Budget;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
+  // Catalogue pages hardly change: going back to one needn't spend requests again.
+  readonly #albums = new Recent<m.Album>();
+  readonly #artists = new Recent<m.Artist>();
+  readonly #releases = new Recent<m.Paging<m.AlbumSummary>>();
 
   constructor(private readonly auth: TokenSource, o: WebApiOptions = {}) {
     this.base = o.base ?? BASE;
@@ -165,8 +172,19 @@ export class WebApi {
     }
   }
 
+  /** A read whose connection fails is tried once more: one dropped connection shouldn't empty a page. */
+  private async read(path: string, o: Opts): Promise<string> {
+    try {
+      return await this.send("GET", path, undefined, o);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.kind !== "network") throw e;
+      await this.sleep(RETRY_MS);
+      return this.send("GET", path, undefined, o);
+    }
+  }
+
   private async getJson(path: string, o: Opts): Promise<unknown> {
-    const text = await this.send("GET", path, undefined, o);
+    const text = await this.read(path, o);
     try {
       return JSON.parse(text);
     } catch (e) {
@@ -196,20 +214,30 @@ export class WebApi {
     return m.followedArtists(await this.getJson(`/me/following?type=artist&limit=50${a}`, o));
   }
 
-  async album(id: string, o: Opts = {}) {
-    const a = m.album(await this.getJson(`/albums/${id}`, o));
-    if (a.tracks) fillAlbum(a.tracks.items, m.albumToRef(a));
-    return a;
+  /** Drops remembered albums and artists (on log-out). */
+  forget(): void {
+    this.#albums.clear();
+    this.#artists.clear();
+    this.#releases.clear();
   }
+  album = (id: string, o: Opts = {}) =>
+    this.#albums.get(id, async () => {
+      const a = m.album(await this.getJson(`/albums/${id}`, o));
+      if (a.tracks) fillAlbum(a.tracks.items, m.albumToRef(a));
+      return a;
+    });
   async albumTracks(id: string, offset = 0, o: Opts = {}) {
-    const a = m.album(await this.getJson(`/albums/${id}`, o));
+    const a = await this.album(id, o);
     const page = m.paging(await this.getJson(`/albums/${id}/tracks?limit=50&offset=${offset}`, o), m.track);
     fillAlbum(page.items, m.albumToRef(a));
     return page;
   }
-  artist = async (id: string, o: Opts = {}) => m.artist(await this.getJson(`/artists/${id}`, o));
-  artistAlbums = async (id: string, groups: string, offset = 0, o: Opts = {}) =>
-    m.paging(await this.getJson(`/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=20&offset=${offset}`, o), m.albumSummary);
+  artist = (id: string, o: Opts = {}) =>
+    this.#artists.get(id, async () => m.artist(await this.getJson(`/artists/${id}`, o)));
+  artistAlbums = (id: string, groups: string, offset = 0, o: Opts = {}) => {
+    const path = `/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=10&offset=${offset}`;
+    return this.#releases.get(path, async () => m.paging(await this.getJson(path, o), m.albumSummary));
+  };
   recentlyPlayed = async (o: Opts = {}) =>
     m.paging(await this.getJson("/me/player/recently-played?limit=50", o), m.playHistory).items;
   topArtists = async (o: Opts = {}) =>
@@ -225,14 +253,13 @@ export class WebApi {
   transferPlayback = (deviceId: string, play: boolean, o: Opts = {}) =>
     this.run("PUT", "/me/player", { device_ids: [deviceId], play }, o);
 
-  /** Order-preserving; splits into chunks of 40 URIs. */
+  /** Order-preserving; splits into chunks of 40 URIs, all asked at once. */
   async libraryContains(uris: string[], o: Opts = {}): Promise<boolean[]> {
-    const out: boolean[] = [];
-    for (const c of chunksOf40(uris)) {
+    const parts = await Promise.all(chunksOf40(uris).map(async (c) => {
       const part = await this.getJson(`/me/library/contains?uris=${encodeQuery(c.join(","))}`, o);
-      out.push(...(Array.isArray(part) ? part.map(Boolean) : []));
-    }
-    return out;
+      return c.map((_, i) => Array.isArray(part) && Boolean(part[i]));
+    }));
+    return parts.flat();
   }
   async saveToLibrary(uris: string[], o: Opts = {}) {
     for (const c of chunksOf40(uris)) await this.run("PUT", "/me/library", { uris: c }, o);
@@ -245,7 +272,7 @@ export class WebApi {
 
   /** What is playing and where; null when nothing is (Spotify answers 204). */
   async currentPlayback(o: Opts = {}): Promise<m.CurrentPlayback | null> {
-    const text = await this.send("GET", "/me/player", undefined, o);
+    const text = await this.read("/me/player", o);
     if (!text.trim()) return null;
     try {
       return m.currentPlayback(JSON.parse(text));

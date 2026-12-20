@@ -96,3 +96,31 @@ export class Message {
     return (this.uint(no) ?? 0) !== 0;
   }
 }
+
+/** Writes one length-delimited field (a string, bytes or an encoded message). */
+export function writeField(no: number, value: string | Uint8Array): Uint8Array {
+  const body = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  return joinBytes([writeVarint(no * 8 + 2), writeVarint(body.length), body]);
+}
+
+/** Writes one non-negative integer field. */
+export function writeUint(no: number, value: number): Uint8Array {
+  return joinBytes([writeVarint(no * 8), writeVarint(value)]);
+}
+
+function writeVarint(n: number): Uint8Array {
+  const out: number[] = [];
+  for (; n >= 0x80; n = Math.floor(n / 128)) out.push((n % 128) | 0x80);
+  out.push(n);
+  return Uint8Array.from(out);
+}
+
+export function joinBytes(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let pos = 0;
+  for (const p of parts) {
+    out.set(p, pos);
+    pos += p.length;
+  }
+  return out;
+}

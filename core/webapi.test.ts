@@ -94,12 +94,38 @@ describe("requests", () => {
     const n = new WebApi({ accessToken: async () => "t" }, { fetch: f });
     await expect(n.me()).rejects.toMatchObject({ kind: "network", message: "Network error: down" });
   });
+  it("a read whose connection fails is tried once more; a command is not", async () => {
+    const pauses: number[] = [];
+    const flaky = (fails: number) => {
+      let calls = 0;
+      const f = (async () => {
+        if (calls++ < fails) throw new TypeError("fetch failed");
+        return Response.json({ id: "me", display_name: "Me", images: [] });
+      }) as unknown as typeof fetch;
+      return { api: new WebApi({ accessToken: async () => "t" }, { fetch: f, sleep: async (ms) => void pauses.push(ms) }), calls: () => calls };
+    };
+    const once = flaky(1);
+    expect(await once.api.me()).toMatchObject({ id: "me" });
+    expect(once.calls()).toBe(2);
+    expect(pauses).toHaveLength(1);
+    const offline = flaky(9);
+    await expect(offline.api.me()).rejects.toMatchObject({ kind: "network" });
+    expect(offline.calls()).toBe(2);
+    const command = flaky(1);
+    await expect(command.api.nextOn(null)).rejects.toMatchObject({ kind: "network" });
+    expect(command.calls()).toBe(1);
+  });
   it("a failed token refresh is Unauthorized when revoked, network otherwise", async () => {
     const revoked = setup([], { accessToken: async () => { throw errors.revoked(); } });
     await expect(revoked.api.me()).rejects.toMatchObject({ kind: "unauthorized" });
     const down = setup([], { accessToken: async () => { throw errors.http("offline"); } });
     await expect(down.api.me()).rejects.toBeInstanceOf(ApiError);
     await expect(down.api.me()).rejects.toMatchObject({ kind: "network" });
+  });
+  it("asks for at most 10 of an artist's releases, the most Spotify allows", async () => {
+    const { api, calls } = setup([ok({ items: [], total: 0, offset: 0, limit: 10, next: null })]);
+    await api.artistAlbums("a", "album");
+    expect(calls[0].url).toBe("http://x/artists/a/albums?include_groups=album&limit=10&offset=0");
   });
   it("library_contains concatenates chunks", async () => {
     const { api, calls } = setup([ok(Array(40).fill(true)), ok([false, false, false, false, true])]);
@@ -188,5 +214,30 @@ describe("call budget", () => {
     await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", message: "Spotify is rate limiting requests. Try again in 600 s." });
     expect(calls).toHaveLength(2);
     expect(sleeps).toEqual([]); // no waiting on a long limit
+  });
+});
+
+describe("remembered catalogue pages", () => {
+  const album = { id: "al", name: "A", uri: "spotify:album:al", images: [], artists: [], tracks: { items: [], total: 120, limit: 50, offset: 0, next: "n" } };
+  const page = { items: [{ name: "t" }], total: 120, limit: 50, offset: 50, next: null };
+  it("an album's later pages don't fetch the album again", async () => {
+    const { api, calls } = setup([ok(album), ok(page), ok(page)]);
+    await api.album("al");
+    expect((await api.albumTracks("al", 50)).items[0].album?.name).toBe("A");
+    await api.albumTracks("al", 100);
+    expect(calls.map((c) => c.url)).toEqual(["http://x/albums/al", "http://x/albums/al/tracks?limit=50&offset=50", "http://x/albums/al/tracks?limit=50&offset=100"]);
+  });
+  it("reopening an artist makes no requests until log-out forgets it", async () => {
+    const artist = ok({ id: "ar", name: "R" });
+    const releases = ok({ items: [], total: 0, limit: 20, offset: 0, next: null });
+    const { api, calls } = setup([artist, releases, artist]);
+    for (let i = 0; i < 2; i++) {
+      await api.artist("ar");
+      await api.artistAlbums("ar", "album");
+    }
+    expect(calls).toHaveLength(2);
+    api.forget();
+    await api.artist("ar");
+    expect(calls).toHaveLength(3);
   });
 });
