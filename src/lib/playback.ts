@@ -1,6 +1,7 @@
 import { api } from "./ipc";
 import { notify } from "./notify.svelte";
-import { player } from "./player.svelte";
+import type { PlayerState } from "./ipc";
+import { player, positionAt } from "./player.svelte";
 import { throttleLatest } from "./volumeWheel";
 
 export const MAX_VOL = 65535;
@@ -50,4 +51,21 @@ export function seekTo(ms: number): void {
 export function seekBy(delta: number): void {
   const recent = lastSeek.uri === player.state.trackUri && Date.now() - lastSeek.at < SEEK_SETTLE_MS;
   seekTo((recent ? lastSeek.to : player.position) + delta);
+}
+
+/**
+ * Shows what the player reports. Right after a seek a report can still be about the moment before
+ * it: then the bar keeps the new position, unless nothing newer arrives within a second.
+ */
+export function showState(s: PlayerState): void {
+  const now = Date.now();
+  const left = lastSeek.at + SEEK_SETTLE_MS - now;
+  const expected = lastSeek.to + (s.playing ? now - lastSeek.at : 0);
+  if (s.trackUri !== lastSeek.uri || left <= 0 || Math.abs(positionAt(s, now) - expected) < SEEK_SETTLE_MS) {
+    player.state = s;
+    return;
+  }
+  player.state = { ...s, positionMs: expected, updatedAtMs: now };
+  const shown = player.state;
+  setTimeout(() => { if (player.state === shown) player.state = s; }, left);
 }

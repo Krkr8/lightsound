@@ -9,7 +9,7 @@ vi.mock("./ipc", () => {
   return { api: { setVolume: call("volume"), seek: call("seek") } };
 });
 
-import { changeVolume, MAX_VOL, seekBy, seekTo } from "./playback";
+import { changeVolume, MAX_VOL, seekBy, seekTo, showState } from "./playback";
 import { emptyState, player } from "./player.svelte";
 
 let clock = Date.now();
@@ -76,5 +76,36 @@ describe("seek", () => {
     player.state = emptyState();
     seekBy(5000);
     expect(h.calls).toEqual([]);
+  });
+});
+
+describe("a report that is older than the last seek", () => {
+  const report = (positionMs: number, over = {}) => ({ ...player.state, positionMs, updatedAtMs: Date.now(), ...over });
+  it("doesn't move the bar back; the player's answer to the last seek does count", async () => {
+    seekTo(65_000);
+    seekTo(70_000);
+    await vi.advanceTimersByTimeAsync(100);
+    showState(report(65_000, { shuffle: true }));
+    expect(player.state).toMatchObject({ positionMs: 70_100, shuffle: true });
+    await vi.advanceTimersByTimeAsync(100);
+    showState(report(70_050));
+    expect(player.state.positionMs).toBe(70_050);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(player.state.positionMs).toBe(70_050);
+  });
+  it("counts after a second if nothing newer came (the seek didn't happen)", async () => {
+    seekTo(120_000);
+    showState(report(61_000));
+    expect(player.state.positionMs).toBe(120_000);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(player.state.positionMs).toBe(61_000);
+  });
+  it("another song, or no recent seek, shows at once", async () => {
+    seekTo(120_000);
+    showState(report(0, { trackUri: "next" }));
+    expect(player.state).toMatchObject({ trackUri: "next", positionMs: 0 });
+    await vi.advanceTimersByTimeAsync(1100);
+    showState(report(5_000));
+    expect(player.state.positionMs).toBe(5_000);
   });
 });

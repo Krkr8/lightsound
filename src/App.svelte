@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, events, type AuthStatus } from "./lib/ipc";
   import { player, emptyState } from "./lib/player.svelte";
+  import { showState } from "./lib/playback";
   import { RelaySession, SdkFrameSession, installMediaSession, plainMetadata, sdkFrame } from "./lib/mediaSession";
   import { engine } from "./lib/engine.svelte";
   import { updater } from "./lib/updater.svelte";
@@ -65,7 +66,7 @@
 
   onMount(() => {
     const unlisten = [
-      events.onPlayerState((s) => { player.state = s; }),
+      events.onPlayerState(showState),
       events.onStartupDone(refreshStatus),
       events.onPlayerConnected(refreshStatus),
       events.onPlayerDisconnected(() => {
