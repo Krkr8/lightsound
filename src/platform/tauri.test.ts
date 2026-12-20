@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBackend, type DownloadEvent, type TauriDeps } from "./tauri";
+import { createBackend, type DownloadEvent, type TauriDeps, withoutOrigin } from "./tauri";
 
 const CLIENT = "0123456789abcdef0123456789abcdef";
 const SDK = ["streaming", "user-read-email", "user-read-private"];
@@ -288,5 +288,19 @@ describe("Tauri updates", () => {
   it("a failed check reads like the Linux one", async () => {
     const b = await createBackend(fakeDeps({ update: async () => Promise.reject(new Error("error sending request: ERR_NAME_NOT_RESOLVED")) }).deps);
     await expect(b.invoke("check_update")).rejects.toMatch("Couldn't reach GitHub");
+  });
+});
+
+describe("withoutOrigin", () => {
+  it("asks the HTTP plugin to leave the Origin header out and keeps the rest of the request", async () => {
+    const seen: [unknown, RequestInit | undefined][] = [];
+    const f = withoutOrigin((async (u: unknown, i?: RequestInit) => { seen.push([u, i]); return new Response("ok"); }) as typeof fetch);
+    await f("https://x/a", { method: "POST", body: "b", headers: { Authorization: "Bearer t" } });
+    await f("https://x/b");
+    // The plugin removes the header when it is given an empty one.
+    expect(seen[0]).toEqual(["https://x/a", { method: "POST", body: "b", headers: expect.any(Headers) }]);
+    const headers = new Headers(seen[0][1]!.headers);
+    expect([headers.get("Origin"), headers.get("Authorization")]).toEqual(["", "Bearer t"]);
+    expect(new Headers(seen[1][1]!.headers).get("Origin")).toBe("");
   });
 });

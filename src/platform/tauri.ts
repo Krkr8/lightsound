@@ -278,6 +278,18 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
   };
 }
 
+/**
+ * Tauri's HTTP plugin sends the page's address as `Origin`, and Spotify's metadata service answers
+ * 403 to a POST that has one. An empty value makes the plugin leave it out (its `unsafe-headers` feature).
+ */
+export function withoutOrigin(f: typeof fetch): typeof fetch {
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Origin", "");
+    return f(input, { ...init, headers });
+  };
+}
+
 async function tauriDeps(): Promise<TauriDeps> {
   const [core, event, http, opener, proc, app, win] = await Promise.all([
     import("@tauri-apps/api/core"),
@@ -293,7 +305,7 @@ async function tauriDeps(): Promise<TauriDeps> {
   return {
     invoke: (cmd, args) => core.invoke(cmd, args),
     listen: (name, cb) => event.listen(name, (e) => cb(e.payload)),
-    fetch: http.fetch as typeof fetch,
+    fetch: withoutOrigin(http.fetch as typeof fetch),
     openUrl: (url) => opener.openUrl(url),
     version: () => app.getVersion(),
     setFullscreen: (on) => win.getCurrentWindow().setFullscreen(on),
