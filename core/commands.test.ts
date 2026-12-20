@@ -147,6 +147,7 @@ describe("remote controls use the Web API on the active device", () => {
     expect(calls).toEqual([["pauseOn", null], ["nextOn", null], ["previousOn", null], ["seekOn", null, 5], ["volumeOn", null, 100]]);
     expect(events.some(([e]) => e === "engine-command")).toBe(false);
     expect(ctx.poke).toHaveBeenCalled();
+    expect(ctx.settings.get().volume).toBe(DEFAULT_SETTINGS.volume); // that was the other device's volume
   });
   it("reads the device's state after it accepted the command, even a failed one", async () => {
     let accept: () => void = () => {};

@@ -245,7 +245,8 @@ export const registry: Record<string, Command> = {
       ctx.runtime.lastState = { ...ctx.runtime.lastState, volume };
       ctx.emit("player-state", ctx.runtime.lastState);
     }
-    ctx.settings.update({ volume });
+    // The saved volume is this computer's: it starts the player with it next time.
+    if (t.local) ctx.settings.update({ volume });
   },
   play_context: async (a, ctx) => {
     const t = target(ctx);
