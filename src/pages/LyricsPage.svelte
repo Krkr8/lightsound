@@ -6,7 +6,7 @@
   import { activeLine, parseLrc, plainLines, type LyricLine } from "../lib/lrc";
   import { coverColor, lyricsPalette } from "../lib/coverColor";
   import { overlayScroll } from "../lib/scrollbar";
-  import { notify } from "../lib/notify.svelte";
+  import { seekTo } from "../lib/playback";
 
   /**
    * Full lyrics view in the main panel, laid out like Spotify 1.2.95's: lines inset 64 px, 48 px
@@ -86,7 +86,7 @@
 
   function seek(ms: number) {
     userScrollAt = 0;
-    api.seek(ms).catch((e) => notify.show(String(e)));
+    seekTo(ms);
   }
 </script>
 

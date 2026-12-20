@@ -1,0 +1,53 @@
+import { api } from "./ipc";
+import { notify } from "./notify.svelte";
+import { player } from "./player.svelte";
+import { throttleLatest } from "./volumeWheel";
+
+export const MAX_VOL = 65535;
+/** Another device is controlled through the Web API, where every call counts against the quota. */
+const interval = (here: number) => () => (player.state.device ? 500 : here);
+/** A seek this recent may not have reached the player yet, so the next step builds on it. */
+const SEEK_SETTLE_MS = 1000;
+
+/** The volume before the current run of changes; null when the last one has arrived. */
+let volumeBefore: number | null = null;
+const sendVolume = throttleLatest((v: number) => {
+  api.setVolume(v).then(
+    () => { if (player.state.volume === v) volumeBefore = null; },
+    (e) => {
+      notify.error(e);
+      if (volumeBefore !== null && player.state.volume === v) player.state = { ...player.state, volume: volumeBefore };
+      volumeBefore = null;
+    },
+  );
+}, interval(100));
+
+/** Sets the volume: the slider moves at once, the player follows at most ten times a second. */
+export function changeVolume(volume: number): void {
+  const v = Math.round(Math.min(MAX_VOL, Math.max(0, volume)));
+  if (v === player.state.volume) return;
+  volumeBefore ??= player.state.volume;
+  player.state = { ...player.state, volume: v };
+  sendVolume(v);
+}
+
+let lastSeek = { uri: null as string | null, to: 0, at: -Infinity };
+const sendSeek = throttleLatest((ms: number) => void api.seek(ms).catch(notify.error), interval(200));
+
+/** Moves to a position: the bar and the lyrics follow at once. */
+export function seekTo(ms: number): void {
+  const s = player.state;
+  if (!s.trackUri) return;
+  const to = Math.max(0, s.durationMs > 0 ? Math.min(s.durationMs, ms) : ms);
+  const now = Date.now();
+  lastSeek = { uri: s.trackUri, to, at: now };
+  player.now = now;
+  player.state = { ...s, positionMs: to, updatedAtMs: now };
+  sendSeek(to);
+}
+
+/** Moves forward or back; quick presses add up. */
+export function seekBy(delta: number): void {
+  const recent = lastSeek.uri === player.state.trackUri && Date.now() - lastSeek.at < SEEK_SETTLE_MS;
+  seekTo((recent ? lastSeek.to : player.position) + delta);
+}
