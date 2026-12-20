@@ -243,6 +243,36 @@ describe("batched requests", () => {
   });
 });
 
+describe("monthly listeners", () => {
+  function client(about: () => Response) {
+    const seen: string[] = [];
+    const f = (async (url: string) => {
+      seen.push(url);
+      return about();
+    }) as unknown as typeof fetch;
+    return { c: new MetadataClient({ token: async () => "tok", fetch: f }), seen };
+  }
+
+  it("come from the artist's about data, once per artist", async () => {
+    const { c, seen } = client(() => Response.json({ monthlyListeners: 12 }));
+    expect(await Promise.all([c.monthlyListeners(RADIOHEAD), c.monthlyListeners(RADIOHEAD)])).toEqual([12, 12]);
+    expect(seen).toEqual([`https://spclient.wg.spotify.com/creatorabout/v0/artist-insights/${RADIOHEAD}`]);
+  });
+  it("are null when Spotify shows none", async () => {
+    expect(await client(() => Response.json({})).c.monthlyListeners(RADIOHEAD)).toBeNull();
+  });
+  it("a failed request asks nowhere else and is not remembered", async () => {
+    const { c, seen } = client(() => new Response(null, { status: 404 }));
+    await expect(c.monthlyListeners(RADIOHEAD)).rejects.toThrow(MetadataError);
+    await expect(c.monthlyListeners(RADIOHEAD)).rejects.toThrow(MetadataError);
+    expect(seen).toHaveLength(2);
+    expect(seen.every((u) => u.startsWith("https://spclient.wg.spotify.com/"))).toBe(true);
+  });
+  it("rejects an id that isn't one", async () => {
+    await expect(client(() => new Response()).c.monthlyListeners("../x")).rejects.toThrow("Invalid Spotify id");
+  });
+});
+
 // Ported from 0.x commands.rs playlist_source_tests.
 describe("playlistSource", () => {
   it("web page with tracks is used", () => expect(playlistSource(0, false, false)).toBe("web"));

@@ -28,6 +28,14 @@
   });
   const trackPlays = $derived(plays.get(trackUri));
 
+  const artistId = $derived(player.state.artists[0]?.uri?.split(":")[2]);
+  let listeners = $state<number | null>(null);
+  $effect(() => {
+    const id = artistId;
+    listeners = null;
+    if (id) api.artistListeners(id).then((n) => { if (artistId === id) listeners = n; }, () => {});
+  });
+
   const next = $derived(queue.data?.queue[0] ?? null);
 
   // "About the artist": the first artist of the song, fetched once per artist.
@@ -80,6 +88,7 @@
           <span data-region="npv-bio-avatar"><Cover src={bestImage(artist.images)} size={80} radius={40} /></span>
           <span class="bio-name" data-region="npv-artist-link:text">{artist.name}</span>
         </button>
+        {#if listeners !== null}<div class="count">{formatCount(listeners)} monthly listeners</div>{/if}
         <div class="bio-row">
           <span class="genres">{artist.genres.slice(0, 3).join(", ")}</span>
           <button class="follow" onclick={follow}>{following ? "Unfollow" : "Follow"}</button>

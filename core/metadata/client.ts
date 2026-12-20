@@ -1,7 +1,7 @@
 /**
  * Spotify's metadata service (spclient), for data the 2026 Web API no longer serves to
- * development-mode apps: an artist's top tracks, songs' total plays, and the
- * contents of playlists the user only follows. Ported from 0.x `player/meta.rs`, which reached the same data through librespot.
+ * development-mode apps: an artist's top tracks and monthly listeners, songs' total plays, and
+ * the contents of playlists the user only follows. Ported from 0.x `player/meta.rs`, which reached the same data through librespot.
  *
  * Requests need only `Authorization: Bearer <token>` from the metadata sign-in (the Spotify
  * desktop Client ID). These calls don't touch the Web API, so they don't count against its
@@ -163,6 +163,7 @@ export class MetadataClient {
   /** One forced refresh per rejected token, shared by all lookups that saw it rejected. */
   #refresh: { rejected: string; next: Promise<string> } | null = null;
   readonly #top = new Recent<Track[]>();
+  readonly #listeners = new Recent<number | null>(200);
   readonly #playlists = new Map<string, string[]>();
 
   constructor(private readonly opts: MetadataOptions) {
@@ -226,6 +227,15 @@ export class MetadataClient {
     return uris.map((u) => (found.has(u) ? count(new Message(found.get(u)!).uint(3)) : null));
   }
 
+  /** An artist's exact monthly listeners, from their "about" data; null where Spotify shows none. */
+  monthlyListeners(id: string): Promise<number | null> {
+    if (!ID.test(id)) return Promise.reject(new Error(`Invalid Spotify id: ${id}`));
+    return this.#listeners.get(id, async () => {
+      const about = (await (await this.request(`/creatorabout/v0/artist-insights/${id}`)).json()) as { monthlyListeners?: unknown };
+      return count(about.monthlyListeners);
+    });
+  }
+
   /**
    * Fallback for `tracks`. Looks tracks up 8 at a time; failed lookups are skipped and the order is kept. A 401 that
    * survives a refresh stops the whole batch: the token is being refused, not one track.
@@ -275,6 +285,7 @@ export class MetadataClient {
   /** Drops everything remembered (on log-out). */
   forget(): void {
     this.#top.clear();
+    this.#listeners.clear();
     this.#playlists.clear();
   }
 

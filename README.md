@@ -12,7 +12,7 @@ LightSound is an independent project. It is not made, endorsed or supported by S
 - Your library: playlists, albums, artists and Liked Songs, with sorting, filtering and list or
   grid views. Create playlists and add songs to them.
 - Search for songs, artists, albums and playlists.
-- Total plays per song.
+- Monthly listeners on artist pages, and total plays per song.
 - Album, playlist and artist pages, a home page built from what you play, and a queue.
 - Plays music on this computer, and controls your other Spotify devices (Spotify Connect).
 - Time-synced lyrics from [LRCLIB](https://lrclib.net), when it has them.
@@ -66,10 +66,10 @@ second sign-in (below) has to be done again.
 
 LightSound asks for one sign-in: your Spotify account, through your own Client ID. A second,
 optional sign-in, "artist and playlist details" in Settings, unlocks things Spotify's Web
-API doesn't return to apps in development mode: an artist's popular songs, the songs in
-playlists you follow but don't own, and how often a song has been played. It uses the client ID of Spotify's own desktop app and
+API doesn't return to apps in development mode: an artist's popular songs and monthly
+listeners, the songs in playlists you follow but don't own, and how often a song has been played. It uses the client ID of Spotify's own desktop app and
 Spotify's internal endpoints, an unofficial path that Spotify may block or that its terms may
-not allow. Without it, the Artist page hides Popular, play counts are left out, and those playlists say "Connect artist and
+not allow. Without it, the Artist page hides Popular, monthly listeners and play counts are left out, and those playlists say "Connect artist and
 playlist details in Settings to see this." Playback doesn't depend on it.
 
 ## Spotify's request limit

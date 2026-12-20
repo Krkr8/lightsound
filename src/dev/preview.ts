@@ -255,6 +255,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       if (offline) throw "Playback is not connected yet.";
       return (args.uris as string[]).map((u) => { const n = Number(/t(\d+)/.exec(u.split(":")[2])?.[1] ?? 0); return n % 11 === 7 ? null : 1_204 + ((n * 7_919_317) % 890_000_000); });
     }
+    case "artist_listeners":
+      if (offline) throw "Playback is not connected yet.";
+      return 46_769_492 - Number(id.slice(2)) * 5_381_207;
     case "recently_played": return emptyAccount ? [] : [0, 6, 6, 10, 3, 0, 7, 11, 5, 9, 1].map((ai, n): PlayHistory => ({
       track: albums[ai].tracks!.items[n % albums[ai].tracks!.items.length], played_at: new Date(Date.now() - n * 3_600_000).toISOString(),
     }));

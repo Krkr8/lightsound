@@ -44,7 +44,7 @@ export interface Ctx {
   runtime: Runtime;
   lyrics: Pick<LyricsClient, "get">;
   /** Spotify's metadata service, for data the Web API no longer serves (needs the metadata sign-in). */
-  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks" | "hasPlaylist" | "trackPlays" | "forget">;
+  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks" | "hasPlaylist" | "trackPlays" | "monthlyListeners" | "forget">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
   /** Polls every 5 s for a minute (Devices panel opened, playback transferred). */
@@ -315,6 +315,10 @@ export const registry: Record<string, Command> = {
   track_plays: async (a, ctx) => {
     requireMetadata(ctx);
     return ctx.meta.trackPlays(strs(a, "uris"));
+  },
+  artist_listeners: async (a, ctx) => {
+    requireMetadata(ctx);
+    return ctx.meta.monthlyListeners(str(a, "id"));
   },
   recently_played: async (_a, ctx) => ctx.api.recentlyPlayed(),
   top_artists: async (_a, ctx) => ctx.api.topArtists(),

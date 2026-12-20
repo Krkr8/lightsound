@@ -10,7 +10,7 @@
   import { router } from "../lib/router.svelte";
   import { nextOffset } from "../lib/collections";
   import { run } from "../lib/actions";
-  import { albumKind, bestImage, imageFor, releaseYear } from "../lib/format";
+  import { albumKind, bestImage, formatCount, imageFor, releaseYear } from "../lib/format";
   import TrackTable from "../components/TrackTable.svelte";
   import Card from "../components/Card.svelte";
   import Chips from "../components/Chips.svelte";
@@ -29,6 +29,8 @@
   const NOT_CONNECTED = "Playback is not connected yet.";
 
   let artist = $state<Artist | null>(null);
+  /** Exact monthly listeners; null while loading or unknown (then it is left out). */
+  let listeners = $state<number | null>(null);
   let error = $state<string | null>(null);
   let top = $state<Track[] | null>(null);
   /** null while loading; "offline" when playback isn't connected; other strings are errors. */
@@ -49,6 +51,7 @@
     const gen = ++generation;
     const mine = () => gen === generation;
     artist = null;
+    listeners = null;
     error = null;
     top = null;
     topProblem = null;
@@ -59,6 +62,7 @@
       (a) => { if (mine()) { artist = a; likes.ensure([a.uri]); } },
       (e) => { if (mine()) error = String(e).replace(/^Error: /, ""); },
     );
+    api.artistListeners(current).then((n) => { if (mine()) listeners = n; }, () => {});
     loadTop(current, gen);
     for (const g of GROUPS) {
       api.artistAlbums(current, g.value, 0).then(
@@ -173,7 +177,10 @@
     onplay={playArtist}
     onshuffle={() => run(api.setShuffle(!player.state.shuffle))}
   >
-    {#snippet meta()}{#if genres}<span class="genres" data-region="artist-listeners:text">{genres}</span>{/if}{/snippet}
+    {#snippet meta()}
+      {#if listeners !== null}<span class="genres" data-region="artist-listeners:text">{formatCount(listeners)} monthly listeners</span>{/if}
+      {#if genres}<span class="genres">{listeners !== null ? "• " : ""}{genres}</span>{/if}
+    {/snippet}
     {#snippet actions()}
       {#if artist}
         <button class="follow" aria-pressed={following} data-region="artist-follow" onclick={toggleFollow}>{following ? "Following" : "Follow"}</button>
