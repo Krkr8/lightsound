@@ -122,6 +122,11 @@ describe("requests", () => {
     await expect(down.api.me()).rejects.toBeInstanceOf(ApiError);
     await expect(down.api.me()).rejects.toMatchObject({ kind: "network" });
   });
+  it("asks for at most 10 of an artist's releases, the most Spotify allows", async () => {
+    const { api, calls } = setup([ok({ items: [], total: 0, offset: 0, limit: 10, next: null })]);
+    await api.artistAlbums("a", "album");
+    expect(calls[0].url).toBe("http://x/artists/a/albums?include_groups=album&limit=10&offset=0");
+  });
   it("library_contains concatenates chunks", async () => {
     const { api, calls } = setup([ok(Array(40).fill(true)), ok([false, false, false, false, true])]);
     const uris = Array.from({ length: 45 }, (_, i) => `spotify:track:${i}`);

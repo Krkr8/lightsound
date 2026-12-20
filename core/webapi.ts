@@ -235,7 +235,7 @@ export class WebApi {
   artist = (id: string, o: Opts = {}) =>
     this.#artists.get(id, async () => m.artist(await this.getJson(`/artists/${id}`, o)));
   artistAlbums = (id: string, groups: string, offset = 0, o: Opts = {}) => {
-    const path = `/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=20&offset=${offset}`;
+    const path = `/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=10&offset=${offset}`;
     return this.#releases.get(path, async () => m.paging(await this.getJson(path, o), m.albumSummary));
   };
   recentlyPlayed = async (o: Opts = {}) =>
