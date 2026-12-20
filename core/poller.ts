@@ -72,6 +72,8 @@ export class Poller {
   private commands = 0;
   /** More than one command since the last early poll. */
   private several = false;
+  /** The song before a command that should change it; undefined when none was sent. */
+  private songBefore: string | null | undefined = undefined;
   /** A command went out around the time of this poll: its answer may be older than the command. */
   private outdated = false;
   /** The song whose end was already waited for; one early poll per song, even if it seems stuck there. */
@@ -98,9 +100,11 @@ export class Poller {
   }
   /**
    * A command is on its way to another device; call the result when it is done. Until then no poll
-   * is shown, as it could take back what the button just showed. One early poll follows the last command.
+   * is shown, as it could take back what the button just showed. One early poll follows the last command,
+   * and another if the command should have changed the song (`newSong`) but the old one is still reported.
    */
-  sending(): () => void {
+  sending(newSong = false): () => void {
+    if (newSong && this.songBefore === undefined) this.songBefore = this.d.runtime.lastState?.trackUri ?? null;
     if (this.commands > 0 || this.pokePending) this.several = true;
     this.commands++;
     if (this.inFlight) this.outdated = true;
@@ -173,6 +177,8 @@ export class Poller {
 
   private async tick(): Promise<void> {
     this.timer = null;
+    let before: string | null | undefined;
+    let again = false;
     if (this.inFlight) return; // a pending poke is scheduled again when that poll ends
     if (this.pokePending) {
       if (this.commands > 0 && this.now() < this.holdUntil!) {
@@ -182,6 +188,8 @@ export class Poller {
       this.pokePending = false;
       this.holdUntil = null;
       this.several = false;
+      before = this.songBefore;
+      this.songBefore = undefined;
       this.lastPokeAt = this.now();
     }
     this.inFlight = true;
@@ -189,11 +197,17 @@ export class Poller {
     this.lastPollAt = this.now();
     try {
       const cp = await this.d.api.currentPlayback({ automatic: true });
-      if (!this.outdated) this.apply(cp);
+      if (this.outdated) {
+        if (before !== undefined) this.songBefore = before;
+      } else {
+        this.apply(cp);
+        again = before !== undefined && before === (this.d.runtime.lastState?.trackUri ?? null);
+      }
     } catch {
       /* rate-limited or offline: keep what is shown */
     } finally {
       this.inFlight = false;
+      if (again) this.poke();
       if (this.pokePending && !this.timer) this.timer = setTimeout(() => void this.tick(), POKE_MS);
       else this.schedule();
     }

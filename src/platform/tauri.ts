@@ -197,7 +197,7 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
     lyrics: new LyricsClient({ version, fetch: d.fetch }),
     meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force), fetch: d.fetch }),
     poke: () => poller.poke(),
-    sending: () => poller.sending(),
+    sending: (newSong) => poller.sending(newSong),
     burst: () => poller.burst(),
     setLocalPlaying: (v) => poller.setLocalPlaying(v),
     signIn: async ({ kind, clientId: id, scopes, redirectPath, cancel }) => {

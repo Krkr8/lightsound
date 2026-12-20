@@ -179,6 +179,30 @@ describe("Poller", () => {
     p.stop();
   });
 
+  it("looks once more when a new song was asked for and the old one is still reported", async () => {
+    const { p, rt, current } = setup();
+    const song = (id: string) => ({ ...cp("phone"), item: { type: "track", id, name: id, uri: id, duration_ms: 900_000 } }) as never;
+    rt.remoteActive = true;
+    rt.lastState = blank({ trackUri: "old", device: "Phone" });
+    current.mockResolvedValue(song("old"));
+    p.start();
+    p.sending(true)();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(current).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(current).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(20_000); // "previous" may have restarted the same song: no third look
+    expect(current).toHaveBeenCalledTimes(2);
+    current.mockResolvedValue(song("new"));
+    p.sending(true)();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(current).toHaveBeenCalledTimes(3);
+    p.sending()(); // pause, volume…: the song stays
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(current).toHaveBeenCalledTimes(4);
+    p.stop();
+  });
+
   it("a command that never finishes doesn't hold the early poll forever", async () => {
     const { p, current } = setup();
     p.start();
