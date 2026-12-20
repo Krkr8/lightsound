@@ -148,6 +148,18 @@ describe("remote controls use the Web API on the active device", () => {
     expect(events.some(([e]) => e === "engine-command")).toBe(false);
     expect(ctx.poke).toHaveBeenCalled();
   });
+  it("reads the device's state after it accepted the command, even a failed one", async () => {
+    let accept: () => void = () => {};
+    const { ctx } = fake({ remote: true, api: { nextOn: () => new Promise<void>((r) => { accept = r; }), shuffleOn: async () => { throw new Error("x"); } } });
+    const skipping = run(ctx, "next");
+    await Promise.resolve();
+    expect(ctx.poke).not.toHaveBeenCalled();
+    accept();
+    await skipping;
+    expect(ctx.poke).toHaveBeenCalledTimes(1);
+    await expect(run(ctx, "set_shuffle", { on: true })).rejects.toBeTruthy();
+    expect(ctx.poke).toHaveBeenCalledTimes(2);
+  });
   it("toggle resumes when paused", async () => {
     const { ctx, calls } = fake({ remote: true, playing: false });
     await run(ctx, "toggle_play");

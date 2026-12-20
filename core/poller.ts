@@ -5,6 +5,8 @@ export const IDLE_MS = 45_000;
 export const PLAYING_MS = 60_000;
 export const BURST_MS = 5_000;
 export const BURST_FOR_MS = 60_000;
+/** Spotify needs a moment before it reports what a command changed. */
+export const POKE_MS = 400;
 
 /**
  * How long to wait before the next automatic poll; null means paused.
@@ -54,6 +56,8 @@ export class Poller {
   private lastPollAt = 0;
   private lastPokeAt = -Infinity;
   private pokePending = false;
+  /** A command went out while a poll was running: its answer may be older than the command. */
+  private outdated = false;
   private readonly now: () => number;
 
   constructor(private readonly d: PollerDeps) {
@@ -74,16 +78,21 @@ export class Poller {
     this.burstUntil = this.now() + BURST_FOR_MS;
     this.schedule();
   }
-  /** One early poll shortly after a command aimed at another device; at most one per 5 s. */
+  /**
+   * An early poll after a command another device has accepted. At most one per 5 s: a poke that
+   * comes sooner waits for its turn, so the last command always shows.
+   */
   poke(): void {
-    if (!this.running || this.pokePending) return;
-    const t = this.now();
-    if (t - this.lastPokeAt < BURST_MS) return;
+    if (!this.running) return;
+    if (this.inFlight) this.outdated = true;
+    if (this.pokePending) return;
     if (nextPollDelay(this.state()) === null) return;
-    this.lastPokeAt = t;
+    const t = this.now();
+    const wait = Math.max(POKE_MS, this.lastPokeAt + BURST_MS - t);
+    this.lastPokeAt = t + wait - POKE_MS;
     this.pokePending = true;
     this.clear();
-    this.timer = setTimeout(() => void this.tick(), 400);
+    this.timer = setTimeout(() => void this.tick(), wait);
   }
   setVisible(v: boolean): void {
     if (v === this.visible) return;
@@ -122,18 +131,20 @@ export class Poller {
 
   private async tick(): Promise<void> {
     this.timer = null;
+    if (this.inFlight) return; // a pending poke is scheduled again when that poll ends
     this.pokePending = false;
-    if (this.inFlight) return;
     this.inFlight = true;
+    this.outdated = false;
     this.lastPollAt = this.now();
     try {
       const cp = await this.d.api.currentPlayback({ automatic: true });
-      this.apply(cp);
+      if (!this.outdated) this.apply(cp);
     } catch {
       /* rate-limited or offline: keep what is shown */
     } finally {
       this.inFlight = false;
-      this.schedule();
+      if (this.pokePending && !this.timer) this.timer = setTimeout(() => void this.tick(), POKE_MS);
+      else this.schedule();
     }
   }
 

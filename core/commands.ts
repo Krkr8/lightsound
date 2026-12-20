@@ -110,11 +110,17 @@ function bool(a: Args, k: string): boolean {
 function target(ctx: Ctx) {
   const t = chooseTarget(ctx.runtime.remoteActive, ctx.runtime.engineDeviceId);
   if (t.kind === "not-ready") throw new Error(STARTING);
-  if (t.kind === "active") {
-    ctx.poke();
-    return { local: false as const, device: null };
-  }
+  if (t.kind === "active") return { local: false as const, device: null };
   return { local: true as const, device: t.deviceId };
+}
+
+/** Sends a Web API playback command. Another device's new state is read once it has accepted it. */
+async function send(ctx: Ctx, t: ReturnType<typeof target>, request: Promise<void>): Promise<void> {
+  try {
+    await request;
+  } finally {
+    if (!t.local) ctx.poke();
+  }
 }
 
 /** Transport control: this computer's player gets an `engine-command`, anything else the Web API. */
@@ -126,7 +132,7 @@ function control(
   return async (a, ctx) => {
     const t = target(ctx);
     if (t.local) ctx.emit("engine-command", value ? { op, value: value(a) } : { op });
-    else await remote(ctx, a);
+    else await send(ctx, t, remote(ctx, a));
   };
 }
 
@@ -233,7 +239,7 @@ export const registry: Record<string, Command> = {
     const volume = Math.min(65535, Math.max(0, Math.round(num(a, "volume"))));
     const t = target(ctx);
     if (t.local) ctx.emit("engine-command", { op: "volume", value: volume });
-    else await ctx.api.volumeOn(null, volumePercent(volume));
+    else await send(ctx, t, ctx.api.volumeOn(null, volumePercent(volume)));
     if (ctx.runtime.localState && t.local) ctx.runtime.localState = { ...ctx.runtime.localState, volume };
     if (ctx.runtime.lastState) {
       ctx.runtime.lastState = { ...ctx.runtime.lastState, volume };
@@ -243,19 +249,23 @@ export const registry: Record<string, Command> = {
   },
   play_context: async (a, ctx) => {
     const t = target(ctx);
-    await ctx.api.playOn(t.device, playBody(str(a, "contextUri"), [], optStr(a, "trackUri")));
+    await send(ctx, t, ctx.api.playOn(t.device, playBody(str(a, "contextUri"), [], optStr(a, "trackUri"))));
   },
   play_tracks: async (a, ctx) => {
     const uris = strs(a, "uris");
     if (uris.length === 0) throw new Error("Nothing to play.");
     const t = target(ctx);
-    await ctx.api.playOn(t.device, playBody(null, uris, optStr(a, "startUri")));
+    await send(ctx, t, ctx.api.playOn(t.device, playBody(null, uris, optStr(a, "startUri"))));
   },
-  set_shuffle: async (a, ctx) => ctx.api.shuffleOn(target(ctx).device, bool(a, "on")),
+  set_shuffle: async (a, ctx) => {
+    const t = target(ctx);
+    await send(ctx, t, ctx.api.shuffleOn(t.device, bool(a, "on")));
+  },
   set_repeat: async (a, ctx) => {
     const mode = str(a, "mode");
     if (mode !== "off" && mode !== "context" && mode !== "track") throw bad("mode");
-    await ctx.api.repeatOn(target(ctx).device, mode);
+    const t = target(ctx);
+    await send(ctx, t, ctx.api.repeatOn(t.device, mode));
   },
   queue: async (a, ctx) => ctx.api.queue(auto(a)),
   add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),

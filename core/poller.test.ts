@@ -109,6 +109,41 @@ describe("Poller", () => {
     p.stop();
   });
 
+  it("a poke within 5 s of the last one is delayed, not dropped", async () => {
+    const { p, current } = setup();
+    p.start();
+    p.poke();
+    await vi.advanceTimersByTimeAsync(2_000);
+    p.poke();
+    p.poke();
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect(current).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(current).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(current).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+
+  it("a poll that was running when a command went out is not shown, and is repeated", async () => {
+    const { p, current, events } = setup();
+    let answer: (v: ReturnType<typeof cp>) => void = () => {};
+    current.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    p.start();
+    await vi.advanceTimersByTimeAsync(45_000);
+    p.poke();
+    await vi.advanceTimersByTimeAsync(1_000); // the poke comes due while the poll still runs
+    expect(current).toHaveBeenCalledTimes(1);
+    answer(cp("phone"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toEqual([]);
+    current.mockResolvedValue(cp("phone"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(current).toHaveBeenCalledTimes(2);
+    expect(events).toHaveLength(1);
+    p.stop();
+  });
+
   it("burst polls every 5 s for 60 s", async () => {
     const { p, current } = setup();
     p.start();
