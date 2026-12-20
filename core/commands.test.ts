@@ -4,6 +4,7 @@ import { dispatch } from "./bridge";
 import { registry, type Ctx } from "./commands";
 import { Budget } from "./budget";
 import { ApiError, WebApi } from "./webapi";
+import type { PlayerState } from "./models";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 import type { Token } from "./types";
 
@@ -58,6 +59,7 @@ function fake(
       forget: vi.fn(),
     },
     poke: vi.fn(),
+    sending: vi.fn((_newSong?: boolean): (() => void) => () => ctx.poke()),
     burst: vi.fn(),
     setLocalPlaying: vi.fn(),
     signIn: vi.fn(async () => goodToken),
@@ -151,6 +153,90 @@ describe("remote controls use the Web API on the active device", () => {
     expect(calls).toEqual([["pauseOn", null], ["nextOn", null], ["previousOn", null], ["seekOn", null, 5], ["volumeOn", null, 100]]);
     expect(events.some(([e]) => e === "engine-command")).toBe(false);
     expect(ctx.poke).toHaveBeenCalled();
+    expect(ctx.settings.get().volume).toBe(DEFAULT_SETTINGS.volume); // that was the other device's volume
+  });
+  it("reads the device's state after it accepted the command, even a failed one", async () => {
+    let accept: () => void = () => {};
+    const { ctx } = fake({ remote: true, api: { nextOn: () => new Promise<void>((r) => { accept = r; }), shuffleOn: async () => { throw new Error("x"); } } });
+    const skipping = run(ctx, "next");
+    await Promise.resolve();
+    expect(ctx.sending).toHaveBeenCalledExactlyOnceWith(true); // a new song is expected
+    expect(ctx.poke).not.toHaveBeenCalled();
+    accept();
+    await skipping;
+    expect(ctx.poke).toHaveBeenCalledTimes(1);
+    await expect(run(ctx, "set_shuffle", { on: true })).rejects.toBeTruthy();
+    expect(ctx.poke).toHaveBeenCalledTimes(2);
+  });
+  it("shows the change at once, so the next press sends the opposite", async () => {
+    vi.useFakeTimers({ now: 100_000 });
+    try {
+      const { ctx, calls, events } = fake({ remote: true });
+      ctx.runtime.lastState = { playing: true, positionMs: 10_000, updatedAtMs: 95_000, durationMs: 200_000, volume: 5, shuffle: false, repeat: "off" } as PlayerState;
+      const first = run(ctx, "toggle_play"); // not awaited: the device hasn't answered yet
+      expect(events.at(-1)).toEqual(["player-state", expect.objectContaining({ playing: false, positionMs: 15_000, updatedAtMs: 100_000 })]);
+      await run(ctx, "toggle_play");
+      await first;
+      await run(ctx, "toggle_play");
+      expect(calls.map((c) => c[0])).toEqual(["pauseOn", "playOn", "pauseOn"]);
+      await run(ctx, "seek", { positionMs: 50_000 });
+      await run(ctx, "set_volume", { volume: 60_000 });
+      await run(ctx, "set_repeat", { mode: "track" });
+      expect(ctx.runtime.lastState).toMatchObject({ playing: false, positionMs: 50_000, volume: 60_000, repeat: "track" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("commands arrive in the order they were given, even when one is slow or fails", async () => {
+    const started: string[] = [];
+    const finish: Record<string, (ok: boolean) => void> = {};
+    const slow = (name: string) => () => new Promise<void>((res, rej) => {
+      started.push(name);
+      finish[name] = (ok) => (ok ? res() : rej(new Error("x")));
+    });
+    const { ctx } = fake({ remote: true, api: { pauseOn: slow("pause"), playOn: slow("play"), nextOn: slow("next") } });
+    ctx.runtime.lastState = { playing: true, positionMs: 0, updatedAtMs: Date.now(), durationMs: 9e9, volume: 5 } as PlayerState;
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const all = ["toggle_play", "toggle_play", "next"].map((c) => run(ctx, c).catch(() => {}));
+    await tick();
+    expect(started).toEqual(["pause"]);
+    finish.pause(true);
+    await tick();
+    expect(started).toEqual(["pause", "play"]);
+    finish.play(false);
+    await tick();
+    expect(started).toEqual(["pause", "play", "next"]);
+    finish.next(true);
+    await Promise.all(all);
+  });
+  it("a command that never finishes holds the next one for 3 s at most", async () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx, calls } = fake({ remote: true, api: { nextOn: () => new Promise(() => {}) } });
+      void run(ctx, "next");
+      const second = run(ctx, "prev");
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(calls.map((c) => c[0])).toEqual(["nextOn"]);
+      await vi.advanceTimersByTimeAsync(200);
+      await second;
+      expect(calls.map((c) => c[0])).toEqual(["nextOn", "previousOn"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("takes the change back when the command fails, unless something newer is shown", async () => {
+    const state = { playing: true, positionMs: 0, updatedAtMs: Date.now(), durationMs: 9e9, volume: 5, shuffle: false, repeat: "off" } as PlayerState;
+    const failing = { remote: true, api: { shuffleOn: async () => { throw new Error("x"); } } };
+    const a = fake(failing);
+    a.ctx.runtime.lastState = state;
+    await expect(run(a.ctx, "set_shuffle", { on: true })).rejects.toBeTruthy();
+    expect(a.events.map(([, s]) => (s as PlayerState).shuffle)).toEqual([true, false]);
+    const b = fake(failing);
+    b.ctx.runtime.lastState = state;
+    const p = run(b.ctx, "set_shuffle", { on: true });
+    b.ctx.runtime.lastState = { ...state, title: "newer", shuffle: true };
+    await expect(p).rejects.toBeTruthy();
+    expect(b.ctx.runtime.lastState).toMatchObject({ title: "newer", shuffle: true });
   });
   it("toggle resumes when paused", async () => {
     const { ctx, calls } = fake({ remote: true, playing: false });

@@ -137,6 +137,7 @@ controls go to that device.
 | Window visible, nothing playing here | 45 s |
 | This computer is playing | 60 s |
 | One minute after the Devices panel opens or playback moves | 5 s |
+| Another device's song should have ended (window visible) | once, 1 s after |
 | Window hidden or minimized, nothing playing | paused |
 
 The target is about 150 automatic Web API calls an hour in steady use, counting the poller, the

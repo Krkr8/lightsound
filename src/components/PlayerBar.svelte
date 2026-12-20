@@ -18,7 +18,8 @@
   import ArtistLinks from "./ArtistLinks.svelte";
   import FullScreen from "./FullScreen.svelte";
   import { controlsBlocked, engine } from "../lib/engine.svelte";
-  import { WheelSteps, stepVolume, throttleLatest } from "../lib/volumeWheel";
+  import { WheelSteps, stepVolume } from "../lib/volumeWheel";
+  import { changeVolume, MAX_VOL, seekTo } from "../lib/playback";
 
   const onerror = notify.show;
   const s = $derived(player.state);
@@ -36,7 +37,6 @@
     const uri = trackUri;
     untrack(() => { if (uri) likes.ensure([uri]); });
   });
-  const MAX_VOL = 65535;
   let lastVolume = $state(MAX_VOL / 2);
   let full = $state(false);
 
@@ -50,10 +50,8 @@
     else router.replace({ name: "home" });
   }
 
-  // Scroll wheel over the speaker button or the slider: 5 % per notch. The slider moves at once;
-  // the engine gets at most ten updates a second, always ending with the last one.
+  // Scroll wheel over the speaker button or the slider: 5 % per notch.
   let volumeArea = $state<HTMLDivElement | null>(null);
-  const sendVolume = throttleLatest((v: number) => run(api.setVolume(v)), 100);
   $effect(() => {
     const el = volumeArea;
     if (!el) return;
@@ -62,10 +60,7 @@
       e.preventDefault(); // don't scroll the page behind
       const n = steps.push(e);
       if (!n) return;
-      const v = stepVolume(player.state.volume, n, MAX_VOL);
-      if (v === player.state.volume) return;
-      player.state = { ...player.state, volume: v };
-      sendVolume(v);
+      changeVolume(stepVolume(player.state.volume, n, MAX_VOL));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -74,9 +69,9 @@
   function toggleMute() {
     if (s.volume > 0) {
       lastVolume = s.volume;
-      run(api.setVolume(0));
+      changeVolume(0);
     } else {
-      run(api.setVolume(lastVolume || MAX_VOL / 2));
+      changeVolume(lastVolume || MAX_VOL / 2);
     }
   }
 </script>
@@ -126,7 +121,7 @@
       <span class="time pos" data-region="player-position:text">{formatDuration(position)}</span>
       <div class="bar" data-region="player-progress">
         <Slider value={position} max={s.durationMs} label="Change progress" disabled={blocked}
-          oncommit={(v) => run(api.seek(v))} />
+          oncommit={seekTo} />
       </div>
       <span class="time" data-region="player-duration:text">{formatDuration(s.durationMs)}</span>
     </div>
@@ -149,7 +144,9 @@
       <button class="icon mute" aria-label={s.volume === 0 ? "Unmute" : "Mute"} data-region="player-mute" onclick={toggleMute}>
         {#if s.volume === 0}<VolumeX size={16} />{:else if s.volume < MAX_VOL / 3}<Volume size={16} />{:else if s.volume < (MAX_VOL * 2) / 3}<Volume1 size={16} />{:else}<Volume2 size={16} />{/if}
       </button>
-      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" knob oncommit={(v) => run(api.setVolume(v))} /></div>
+      <!-- While dragging, this computer's volume follows; another device gets only the final one. -->
+      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" knob oncommit={changeVolume}
+        oninput={(v) => { if (!s.device) changeVolume(v); }} /></div>
     </div>
     <button class="icon side full-btn" aria-label="Enter Full screen" disabled={!s.trackUri} onclick={() => (full = true)}>
       <Maximize2 size={16} />

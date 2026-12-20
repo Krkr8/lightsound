@@ -2,9 +2,12 @@ import { api, events } from "./ipc";
 import { APP_NAME } from "./app";
 import { engine } from "./engine.svelte";
 import { player } from "./player.svelte";
-import { SdkPlayer, loadSdk } from "./sdk";
+import { SdkPlayer, loadSdk, waitForNetwork } from "./sdk";
 import type { PlayerState } from "./ipc";
 import { checkWidevine } from "../platform/widevine";
+
+/** Further off than this and the bar and the lyrics get corrected. */
+const DRIFT_MS = 250;
 
 /** True when `next` only moves the playhead the way playing time already predicts. */
 export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boolean {
@@ -13,7 +16,7 @@ export function isPositionOnly(prev: PlayerState | null, next: PlayerState): boo
   const { positionMs: _p2, updatedAtMs: _u2, ...b } = next;
   if (JSON.stringify(a) !== JSON.stringify(b)) return false;
   const expected = prev.positionMs + (prev.playing ? next.updatedAtMs - prev.updatedAtMs : 0);
-  return Math.abs(expected - next.positionMs) < 1500;
+  return Math.abs(expected - next.positionMs) < DRIFT_MS;
 }
 
 /**
@@ -36,6 +39,7 @@ export function startSdkSession(check: typeof checkWidevine = checkWidevine): ()
     },
     status: (s) => { engine.status = s; },
     now: Date.now,
+    wait: waitForNetwork,
   });
   let cancelled = false;
   const unlisten = [

@@ -19,6 +19,7 @@ vi.mock("./ipc", () => ({
 }));
 vi.mock("./sdk", () => ({
   loadSdk: async () => ({}),
+  waitForNetwork: async () => {},
   SdkPlayer: class {
     async start(name: string, v: number) { h.started.push([name, v]); }
     async apply() {}
@@ -92,6 +93,8 @@ describe("isPositionOnly", () => {
     positionMs: 1000, durationMs: 9, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 10_000, device: null, ...o });
   it("skips a tick that matches elapsed time", () => expect(isPositionOnly(s(), s({ positionMs: 3000, updatedAtMs: 12_000 }))).toBe(true));
   it("sends a seek", () => expect(isPositionOnly(s(), s({ positionMs: 9000, updatedAtMs: 12_000 }))).toBe(false));
+  it("sends a playhead that fell behind while the song was loading", () =>
+    expect(isPositionOnly(s({ positionMs: 0 }), s({ positionMs: 0, updatedAtMs: 10_800 }))).toBe(false));
   it("sends a pause", () => expect(isPositionOnly(s(), s({ playing: false }))).toBe(false));
   it("sends a first state", () => expect(isPositionOnly(null, s())).toBe(false));
 });

@@ -47,7 +47,8 @@ export function stepVolume(volume: number, steps: number, max: number): number {
  * Calls `send` at most once per `ms`, always ending with the latest value: the slider moves at
  * once while the engine sees a steady trickle of updates.
  */
-export function throttleLatest<T>(send: (v: T) => void, ms: number, now = () => Date.now()) {
+export function throttleLatest<T>(send: (v: T) => void, ms: number | (() => number), now = () => Date.now()) {
+  const every = typeof ms === "number" ? () => ms : ms;
   let last = -Infinity;
   let pending: { v: T } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +62,7 @@ export function throttleLatest<T>(send: (v: T) => void, ms: number, now = () => 
   };
   return (v: T) => {
     pending = { v };
-    const wait = last + ms - now();
+    const wait = last + every() - now();
     if (wait <= 0 && !timer) flush();
     else if (!timer) timer = setTimeout(flush, Math.max(0, wait));
   };

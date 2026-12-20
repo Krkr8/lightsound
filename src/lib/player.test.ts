@@ -14,3 +14,7 @@ test("clamps at duration", () => {
 test("frozen when paused", () => {
   expect(positionAt({ ...base, playing: false }, 50_000)).toBe(10_000);
 });
+
+test("a clock from before the state doesn't move the position back", () => {
+  expect(positionAt({ ...base, playing: true, updatedAtMs: 60_000 }, 1_000)).toBe(10_000);
+});

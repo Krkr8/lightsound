@@ -4,9 +4,9 @@ import { router } from "./router.svelte";
 import { ui } from "./ui.svelte";
 import { library } from "./library.svelte";
 import { run, toggleLikedSong } from "./actions";
+import { changeVolume, MAX_VOL, seekBy } from "./playback";
 import { matchShortcut, targetKind, type ShortcutAction } from "./shortcuts";
 
-const MAX_VOL = 65535;
 const VOLUME_STEP = MAX_VOL / 10;
 const SEEK_STEP_MS = 5000;
 const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: "context", context: "track", track: "off" };
@@ -23,10 +23,10 @@ export function runShortcut(action: ShortcutAction): void {
     case "playPause": if (hasTrack) run(api.togglePlay()); break;
     case "next": if (hasTrack) run(api.next()); break;
     case "previous": if (hasTrack) run(api.prev()); break;
-    case "seekForward": if (hasTrack) run(api.seek(Math.min(s.durationMs, player.position + SEEK_STEP_MS))); break;
-    case "seekBack": if (hasTrack) run(api.seek(Math.max(0, player.position - SEEK_STEP_MS))); break;
-    case "volumeUp": run(api.setVolume(Math.min(MAX_VOL, s.volume + VOLUME_STEP))); break;
-    case "volumeDown": run(api.setVolume(Math.max(0, s.volume - VOLUME_STEP))); break;
+    case "seekForward": if (hasTrack) seekBy(SEEK_STEP_MS); break;
+    case "seekBack": if (hasTrack) seekBy(-SEEK_STEP_MS); break;
+    case "volumeUp": changeVolume(s.volume + VOLUME_STEP); break;
+    case "volumeDown": changeVolume(s.volume - VOLUME_STEP); break;
     case "shuffle": if (hasTrack) run(api.setShuffle(!s.shuffle)); break;
     case "repeat": if (hasTrack) run(api.setRepeat(NEXT_REPEAT[s.repeat])); break;
     case "like": if (s.trackUri) toggleLikedSong(s.trackUri); break;
