@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOwnDevice, mergeLibrary, nearBottom, nextOffset, pickTopResult, recentAlbums } from "./collections";
+import { allPages, isOwnDevice, mergeLibrary, nearBottom, nextOffset, pickTopResult, recentAlbums } from "./collections";
 import type { AlbumSummary, Artist, PlayHistory, PlaylistSummary, SavedAlbum, SearchResults, Track } from "./ipc";
 
 const pl = (id: string): PlaylistSummary => ({
@@ -122,5 +122,29 @@ describe("nextPlaylistName", () => {
   });
   it("skips past gaps instead of reusing them", () => {
     expect(nextPlaylistName(["My Playlist #4"])).toBe("My Playlist #5");
+  });
+});
+
+describe("allPages", () => {
+  const pager = (total: number, limit = 50) => {
+    const offsets: number[] = [];
+    const load = async (offset: number) => {
+      offsets.push(offset);
+      const items = Array.from({ length: Math.min(limit, total - offset) }, (_, i) => offset + i);
+      return { items, total, offset, limit, next: offset + limit < total ? "n" : null };
+    };
+    return { load, offsets };
+  };
+  it("returns every item in order", async () => {
+    const { load, offsets } = pager(120);
+    expect(await allPages(load)).toEqual(Array.from({ length: 120 }, (_, i) => i));
+    expect(offsets).toEqual([0, 50, 100]);
+  });
+  it("makes one request for a short or empty list", async () => {
+    for (const n of [0, 50]) {
+      const { load, offsets } = pager(n);
+      expect(await allPages(load)).toHaveLength(n);
+      expect(offsets).toEqual([0]);
+    }
   });
 });

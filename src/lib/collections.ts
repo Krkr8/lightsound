@@ -64,6 +64,15 @@ export function nextOffset(page: Paging<unknown>): number | null {
   return page.offset + (page.limit || page.items.length);
 }
 
+/** Every item of a paged list: the first page says how many there are, then the rest load together. */
+export async function allPages<T>(load: (offset: number) => Promise<Paging<T>>): Promise<T[]> {
+  const first = await load(0);
+  const size = first.limit || first.items.length;
+  const rest: Promise<Paging<T>>[] = [];
+  if (first.next && size > 0) for (let offset = size; offset < first.total; offset += size) rest.push(load(offset));
+  return [first, ...(await Promise.all(rest))].flatMap((p) => p.items);
+}
+
 export type TopResult = { kind: "artist"; artist: Artist } | { kind: "track"; track: Track };
 
 /** Search "Top result": an artist whose name is the query, else the first song, else the first artist. */

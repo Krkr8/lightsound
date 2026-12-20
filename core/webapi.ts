@@ -225,14 +225,13 @@ export class WebApi {
   transferPlayback = (deviceId: string, play: boolean, o: Opts = {}) =>
     this.run("PUT", "/me/player", { device_ids: [deviceId], play }, o);
 
-  /** Order-preserving; splits into chunks of 40 URIs. */
+  /** Order-preserving; splits into chunks of 40 URIs, all asked at once. */
   async libraryContains(uris: string[], o: Opts = {}): Promise<boolean[]> {
-    const out: boolean[] = [];
-    for (const c of chunksOf40(uris)) {
+    const parts = await Promise.all(chunksOf40(uris).map(async (c) => {
       const part = await this.getJson(`/me/library/contains?uris=${encodeQuery(c.join(","))}`, o);
-      out.push(...(Array.isArray(part) ? part.map(Boolean) : []));
-    }
-    return out;
+      return c.map((_, i) => Array.isArray(part) && Boolean(part[i]));
+    }));
+    return parts.flat();
   }
   async saveToLibrary(uris: string[], o: Opts = {}) {
     for (const c of chunksOf40(uris)) await this.run("PUT", "/me/library", { uris: c }, o);
