@@ -97,6 +97,7 @@ const ctx: Ctx = {
   lyrics: new LyricsClient({ version: app.getVersion() }),
   meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force) }),
   poke: () => poller.poke(),
+  sending: () => poller.sending(),
   burst: () => poller.burst(),
   setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),

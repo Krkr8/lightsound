@@ -109,19 +109,83 @@ describe("Poller", () => {
     p.stop();
   });
 
-  it("a poke within 5 s of the last one is delayed, not dropped", async () => {
+  it("a poke within 2 s of the last early poll is delayed, not dropped", async () => {
     const { p, current } = setup();
     p.start();
     p.poke();
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     p.poke();
     p.poke();
-    await vi.advanceTimersByTimeAsync(2_900);
+    await vi.advanceTimersByTimeAsync(1_300);
     expect(current).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(600);
+    await vi.advanceTimersByTimeAsync(200);
     expect(current).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(current).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+
+  it("one command: an early poll 0.4 s after it is done", async () => {
+    const { p, current } = setup();
+    p.start();
+    const sent = p.sending();
+    await vi.advanceTimersByTimeAsync(900);
+    sent();
+    await vi.advanceTimersByTimeAsync(390);
+    expect(current).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(current).toHaveBeenCalledTimes(1);
+    p.stop();
+  });
+
+  it("two quick commands: one early poll, 1.5 s after the last one is done (Spotify lags behind)", async () => {
+    const { p, current } = setup();
+    p.start();
+    const first = p.sending();
+    await vi.advanceTimersByTimeAsync(400);
+    const second = p.sending();
+    await vi.advanceTimersByTimeAsync(500);
+    first();
+    await vi.advanceTimersByTimeAsync(700); // the second is still on its way
+    expect(current).not.toHaveBeenCalled();
+    second();
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(current).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(current).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(current).toHaveBeenCalledTimes(1);
+    const later = p.sending(); // a single command again
+    later();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(current).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+
+  it("a poll that answers while a command is on its way is not shown", async () => {
+    const { p, current, events } = setup();
+    let answer: (v: ReturnType<typeof cp>) => void = () => {};
+    current.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    p.start();
+    await vi.advanceTimersByTimeAsync(45_000);
+    const sent = p.sending();
+    answer(cp("phone"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toEqual([]);
+    current.mockResolvedValue(cp("phone"));
+    sent();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(events).toHaveLength(1);
+    p.stop();
+  });
+
+  it("a command that never finishes doesn't hold the early poll forever", async () => {
+    const { p, current } = setup();
+    p.start();
+    p.sending();
+    p.sending()();
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(current).toHaveBeenCalledTimes(1);
     p.stop();
   });
 

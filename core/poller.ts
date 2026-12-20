@@ -7,6 +7,12 @@ export const BURST_MS = 5_000;
 export const BURST_FOR_MS = 60_000;
 /** Spotify needs a moment before it reports what a command changed. */
 export const POKE_MS = 400;
+/** After several quick commands it needs longer (measured: still wrong at 0.4 s, right from 1 s). */
+export const POKE_SEVERAL_MS = 1_500;
+/** The least time between two early polls. */
+export const POKE_EVERY_MS = 2_000;
+/** A command that takes longer than this no longer holds the early poll back. */
+const HOLD_MS = 10_000;
 /** How long after a song should have ended to look for the next one. */
 export const SONG_END_MS = 1_000;
 
@@ -61,7 +67,12 @@ export class Poller {
   private lastPollAt = 0;
   private lastPokeAt = -Infinity;
   private pokePending = false;
-  /** A command went out while a poll was running: its answer may be older than the command. */
+  private holdUntil: number | null = null;
+  /** Commands on their way to another device. */
+  private commands = 0;
+  /** More than one command since the last early poll. */
+  private several = false;
+  /** A command went out around the time of this poll: its answer may be older than the command. */
   private outdated = false;
   /** The song whose end was already waited for; one early poll per song, even if it seems stuck there. */
   private endedUri: string | null = null;
@@ -86,20 +97,32 @@ export class Poller {
     this.schedule();
   }
   /**
-   * An early poll after a command another device has accepted. At most one per 5 s: a poke that
-   * comes sooner waits for its turn, so the last command always shows.
+   * A command is on its way to another device; call the result when it is done. Until then no poll
+   * is shown, as it could take back what the button just showed. One early poll follows the last command.
    */
+  sending(): () => void {
+    if (this.commands > 0 || this.pokePending) this.several = true;
+    this.commands++;
+    if (this.inFlight) this.outdated = true;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.commands--;
+      this.poke();
+    };
+  }
+  /** An early poll. At most one per 2 s: a poke that comes sooner waits for its turn, so the last one always shows. */
   poke(): void {
     if (!this.running) return;
     if (this.inFlight) this.outdated = true;
-    if (this.pokePending) return;
     if (nextPollDelay(this.state()) === null) return;
     const t = this.now();
-    const wait = Math.max(POKE_MS, this.lastPokeAt + BURST_MS - t);
-    this.lastPokeAt = t + wait - POKE_MS;
+    this.holdUntil ??= t + HOLD_MS;
+    if (this.pokePending && t >= this.holdUntil) return;
     this.pokePending = true;
     this.clear();
-    this.timer = setTimeout(() => void this.tick(), wait);
+    this.timer = setTimeout(() => void this.tick(), Math.max(this.several ? POKE_SEVERAL_MS : POKE_MS, this.lastPokeAt + POKE_EVERY_MS - t));
   }
   setVisible(v: boolean): void {
     if (v === this.visible) return;
@@ -151,9 +174,18 @@ export class Poller {
   private async tick(): Promise<void> {
     this.timer = null;
     if (this.inFlight) return; // a pending poke is scheduled again when that poll ends
-    this.pokePending = false;
+    if (this.pokePending) {
+      if (this.commands > 0 && this.now() < this.holdUntil!) {
+        this.timer = setTimeout(() => void this.tick(), POKE_MS);
+        return;
+      }
+      this.pokePending = false;
+      this.holdUntil = null;
+      this.several = false;
+      this.lastPokeAt = this.now();
+    }
     this.inFlight = true;
-    this.outdated = false;
+    this.outdated = this.commands > 0;
     this.lastPollAt = this.now();
     try {
       const cp = await this.d.api.currentPlayback({ automatic: true });

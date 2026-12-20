@@ -55,6 +55,7 @@ function fake(
       playlistTracks: vi.fn(async (_id: string, offset: number, limit: number) => ({ items: [metaTrack], total: 1, offset, limit, next: null })),
     },
     poke: vi.fn(),
+    sending: vi.fn((): (() => void) => () => ctx.poke()),
     burst: vi.fn(),
     setLocalPlaying: vi.fn(),
     signIn: vi.fn(async () => goodToken),
@@ -155,6 +156,7 @@ describe("remote controls use the Web API on the active device", () => {
     const { ctx } = fake({ remote: true, api: { nextOn: () => new Promise<void>((r) => { accept = r; }), shuffleOn: async () => { throw new Error("x"); } } });
     const skipping = run(ctx, "next");
     await Promise.resolve();
+    expect(ctx.sending).toHaveBeenCalledTimes(1);
     expect(ctx.poke).not.toHaveBeenCalled();
     accept();
     await skipping;

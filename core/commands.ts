@@ -47,6 +47,8 @@ export interface Ctx {
   meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
+  /** A command is on its way to another device; call the result when it is done (that also pokes). */
+  sending(): () => void;
   /** Polls every 5 s for a minute (Devices panel opened, playback transferred). */
   burst(): void;
   /** Tells the poller whether this computer is playing. */
@@ -145,6 +147,7 @@ function showChange(ctx: Ctx, local: boolean, change: Partial<PlayerState>): () 
  * read once it has accepted the command.
  */
 async function send(ctx: Ctx, t: ReturnType<typeof target>, request: Promise<void>, change?: Partial<PlayerState>): Promise<void> {
+  const done = t.local ? () => {} : ctx.sending();
   const undo = change ? showChange(ctx, t.local, change) : () => {};
   try {
     await request;
@@ -152,7 +155,7 @@ async function send(ctx: Ctx, t: ReturnType<typeof target>, request: Promise<voi
     undo();
     throw e;
   } finally {
-    if (!t.local) ctx.poke();
+    done();
   }
 }
 
