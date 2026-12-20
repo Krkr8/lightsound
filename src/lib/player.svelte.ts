@@ -21,7 +21,8 @@ export function emptyState(): PlayerState {
 
 /** Playback position at wall-clock time `now`, interpolated from the last event. */
 export function positionAt(s: PlayerState, now: number): number {
-  const pos = s.playing ? s.positionMs + (now - s.updatedAtMs) : s.positionMs;
+  // `now` only ticks while playing, so right after a resume it is still the time of the pause.
+  const pos = s.playing ? s.positionMs + Math.max(0, now - s.updatedAtMs) : s.positionMs;
   return Math.max(0, Math.min(pos, s.durationMs || pos));
 }
 
