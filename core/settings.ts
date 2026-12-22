@@ -12,6 +12,8 @@ export interface Settings {
   engine: string;
   /** Name shown in Spotify Connect; null uses the default. */
   device_name: string | null;
+  /** Most disk space Chromium's cache (played songs, covers) may use, one of `DISK_CACHE_MB`. Not 0.x's cache_size_mb: every old file has 1024 there. */
+  disk_cache_mb: number;
   /** Set once the 0.x sign-in has been migrated (1.0 only). */
   migrated_from_legacy: boolean;
 }
@@ -25,8 +27,12 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   volume: 65535 >> 1,
   engine: "browser",
   device_name: null,
+  disk_cache_mb: 150,
   migrated_from_legacy: false,
 });
+
+/** The limits offered in Settings. Smaller ones would leave out long songs: one file may take an eighth. */
+export const DISK_CACHE_MB: readonly number[] = [100, 150, 300, 500, 1000];
 
 export const MAX_DEVICE_NAME = 64;
 
@@ -61,6 +67,7 @@ function parse(text: string): Settings {
     const ok = def === null ? v === null || typeof v === "string" : typeof v === typeof def;
     if (ok) out[k] = v;
   }
+  if (!DISK_CACHE_MB.includes(out.disk_cache_mb as number)) out.disk_cache_mb = DEFAULT_SETTINGS.disk_cache_mb;
   return out as unknown as Settings;
 }
 

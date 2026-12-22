@@ -93,6 +93,7 @@ export interface Settings {
   bitrate: number;
   normalisation: boolean;
   cache_size_mb: number;
+  disk_cache_mb: number;
   close_to_tray: boolean;
   volume: number;
   /** Name in Spotify Connect; null = the default ("LightSound", or "LightSound on <host>"). */
@@ -160,6 +161,7 @@ export const api = {
   // ---- Milestone 2 ----
   /** Spotify caps search pages at 10 items. */
   search: (q: string, types: SearchType[], offset = 0) => invoke<SearchResults>("search", { q, types, offset }),
+  savedTotal: () => invoke<number>("saved_total"),
   savedTracks: (offset = 0) => invoke<Paging<SavedTrack>>("saved_tracks", { offset }),
   savedAlbums: (offset = 0) => invoke<Paging<SavedAlbum>>("saved_albums", { offset }),
   followedArtists: (after?: string) => invoke<FollowedArtists>("followed_artists", { after: after ?? null }),
@@ -195,8 +197,9 @@ export const api = {
   // ---- Milestone 3 ----
   /** null until the player has registered with Spotify. */
   engineStatus: () => invoke<EngineStatus | null>("engine_status"),
-  updateSettings: (patch: { closeToTray?: boolean }) =>
-    invoke<Settings>("update_settings", { closeToTray: patch.closeToTray ?? null }),
+  updateSettings: (patch: { closeToTray?: boolean; diskCacheMb?: number }) =>
+    invoke<Settings>("update_settings", { closeToTray: patch.closeToTray ?? null, diskCacheMb: patch.diskCacheMb ?? null }),
+  restartApp: () => invoke<void>("restart_app"),
   /** Renames this computer in Spotify Connect ("" = default). The player is recreated under the new name. */
   renameDevice: (name: string) => invoke<Settings>("rename_device", { name }),
   /** The Spotify player in this window has registered as a Connect device. */

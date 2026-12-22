@@ -1,4 +1,5 @@
 import { api, type Artist, type PlaylistSummary, type SavedAlbum, type UserProfile } from "./ipc";
+import { home } from "./home.svelte";
 import { likes } from "./likes.svelte";
 import { allPages, type LibraryFilter } from "./collections";
 import { loadLibraryPrefs, recentContextUris, saveLibraryPrefs, type LibraryPrefs } from "./librarySort";
@@ -27,8 +28,8 @@ class LibraryStore {
     // Everything loads at once. A failure in one of these four only hides that part.
     this.#loadAlbums().catch(() => {});
     this.#loadArtists().catch(() => {});
-    api.savedTracks(0).then((p) => { this.likedTotal = p.total; }).catch(() => {});
-    api.recentlyPlayed().then((h) => { this.recent = recentContextUris(h); }).catch(() => {});
+    api.savedTotal().then((n) => { this.likedTotal = n; }).catch(() => {});
+    home.recentlyPlayed().then((h) => { this.recent = recentContextUris(h); }).catch(() => {});
     try {
       await Promise.all([
         api.me().then((me) => { this.me = me; }),

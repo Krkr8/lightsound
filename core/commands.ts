@@ -1,5 +1,5 @@
 import type { SignInOptions } from "./auth";
-import { cleanDeviceName, type SettingsStore } from "./settings";
+import { DISK_CACHE_MB, cleanDeviceName, type SettingsStore } from "./settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
@@ -60,7 +60,8 @@ export interface Ctx {
   updater: Pick<Updater, "check" | "install">;
   /**
    * Restarts the whole app. A rename needs it: a second SDK player in the same page (or a page
-   * reload) registers under the new name but never becomes playable; a fresh start does.
+   * reload) registers under the new name but never becomes playable; a fresh start does. Logging
+   * out restarts too, so nothing of one account is left for the next.
    */
   restart(): void;
 }
@@ -243,12 +244,20 @@ export const registry: Record<string, Command> = {
     ctx.runtime.lastState = null;
     ctx.runtime.localState = null;
     ctx.settings.update({ client_id: null });
+    // The page still holds the old account's library and hearts, and a second player in the same
+    // page never becomes playable (see `restart`): start afresh.
+    ctx.restart();
   },
   update_settings: async (a, ctx) => {
     // `engine` is accepted and ignored: there is one engine now.
     if (typeof a.closeToTray === "boolean") ctx.settings.update({ close_to_tray: a.closeToTray });
+    if (a.diskCacheMb != null) {
+      if (!DISK_CACHE_MB.includes(a.diskCacheMb as number)) throw bad("diskCacheMb");
+      ctx.settings.update({ disk_cache_mb: a.diskCacheMb as number }); // takes effect at the next start
+    }
     return ctx.settings.get();
   },
+  restart_app: async (_a, ctx) => ctx.restart(),
   rename_device: async (a, ctx) => {
     const c = cleanDeviceName(str(a, "name"));
     if (!c.ok) throw new Error(c.error);
@@ -373,6 +382,7 @@ export const registry: Record<string, Command> = {
   },
   search: async (a, ctx) => ctx.api.search(str(a, "q"), strs(a, "types"), num(a, "offset", 0)),
   saved_tracks: async (a, ctx) => ctx.api.savedTracks(num(a, "offset", 0)),
+  saved_total: async (_a, ctx) => ctx.api.savedTotal(),
   saved_albums: async (a, ctx) => ctx.api.savedAlbums(num(a, "offset", 0)),
   followed_artists: async (a, ctx) => ctx.api.followedArtists(optStr(a, "after")),
   album: async (a, ctx) => ctx.api.album(str(a, "id")),

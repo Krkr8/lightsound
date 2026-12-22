@@ -375,12 +375,21 @@ describe("sign-in and settings", () => {
     expect(ctx.meta.forget).toHaveBeenCalled();
     expect(ctx.settings.get().client_id).toBeNull();
     expect(ctx.runtime.engineDeviceId).toBeNull();
+    expect(ctx.restart).toHaveBeenCalledTimes(1);
   });
   it("update_settings ignores engine", async () => {
     const { ctx } = fake();
     const s = (await run(ctx, "update_settings", { engine: "librespot", closeToTray: true })) as Settings;
     expect(s.close_to_tray).toBe(true);
     expect(s.engine).toBe("browser");
+  });
+  it("update_settings takes only the offered cache limits", async () => {
+    const { ctx } = fake();
+    expect(((await run(ctx, "update_settings", { closeToTray: null, diskCacheMb: 300 })) as Settings).disk_cache_mb).toBe(300);
+    for (const diskCacheMb of [0, 77, "300"]) await expect(run(ctx, "update_settings", { diskCacheMb })).rejects.toBeTruthy();
+    expect(ctx.settings.get().disk_cache_mb).toBe(300);
+    await run(ctx, "restart_app");
+    expect(ctx.restart).toHaveBeenCalledTimes(1);
   });
   it("lyrics passes the track to the client", async () => {
     const { ctx } = fake();

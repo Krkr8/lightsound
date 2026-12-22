@@ -41,6 +41,19 @@ pub fn close_to_tray_in(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// The cache limits the settings page offers, and the default (`DISK_CACHE_MB` in core/settings.ts).
+const DISK_CACHE_MB: [u64; 5] = [100, 150, 300, 500, 1000];
+const DISK_CACHE_DEFAULT_MB: u64 = 150;
+
+/// Most disk space WebView2's cache may use, in MB.
+pub fn disk_cache_mb_in(dir: &Path) -> u64 {
+    read_in(dir)
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("disk_cache_mb").and_then(|n| n.as_u64()))
+        .filter(|n| DISK_CACHE_MB.contains(n))
+        .unwrap_or(DISK_CACHE_DEFAULT_MB)
+}
+
 #[tauri::command]
 pub fn settings_read() -> Option<String> {
     read_in(&dir())
@@ -94,6 +107,26 @@ mod tests {
         }
         assert!(write_in(d.path(), &format!(r#"{{"x":"{}"}}"#, "a".repeat(MAX_BYTES))).is_err());
         assert_eq!(read_in(d.path()).as_deref(), Some(r#"{"ok":true}"#));
+    }
+
+    #[test]
+    fn disk_cache_is_one_of_the_offered_limits() {
+        let d = temp();
+        assert_eq!(disk_cache_mb_in(d.path()), 150);
+        write_in(d.path(), r#"{"disk_cache_mb":500,"cache_size_mb":1024}"#).unwrap();
+        assert_eq!(disk_cache_mb_in(d.path()), 500);
+        for bad in ["7", "-1", "\"300\"", "300.5"] {
+            write_in(d.path(), &format!(r#"{{"disk_cache_mb":{bad}}}"#)).unwrap();
+            assert_eq!(disk_cache_mb_in(d.path()), 150, "{bad}");
+        }
+    }
+
+    #[test]
+    fn disk_cache_limits_match_the_settings_page() {
+        let ts = include_str!("../../core/settings.ts");
+        let list = DISK_CACHE_MB.map(|n| n.to_string()).join(", ");
+        assert!(ts.contains(&format!("DISK_CACHE_MB: readonly number[] = [{list}]")));
+        assert!(ts.contains(&format!("disk_cache_mb: {DISK_CACHE_DEFAULT_MB},")));
     }
 
     #[test]

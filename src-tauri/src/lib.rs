@@ -27,9 +27,43 @@ fn set_app_user_model_id() {
     }
 }
 
+/// Creates the window from tauri.conf.json (`create` is false there), adding the cache limit from
+/// the settings: WebView2 takes its arguments only at creation.
+fn create_main(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let conf = app.config().app.windows.iter().find(|w| w.label == "main").expect("main window in tauri.conf.json");
+    let args = browser_args(conf.additional_browser_args.as_deref(), settings::disk_cache_mb_in(&settings::dir()));
+    tauri::WebviewWindowBuilder::from_config(app, conf)?.additional_browser_args(&args).build()?;
+    Ok(())
+}
+
+fn browser_args(configured: Option<&str>, disk_cache_mb: u64) -> String {
+    format!("{} --disk-cache-size={}", configured.unwrap_or_default(), disk_cache_mb * 1024 * 1024).trim_start().to_string()
+}
+
+/// Shows or hides the page inside the window. Hidden, WebView2 is also asked to keep its memory low
+/// (music goes on; memory it needs again comes back by itself).
+fn set_page_shown(w: &tauri::WebviewWindow, shown: bool) {
+    let page = w.as_ref();
+    let _ = if shown { page.show() } else { page.hide() };
+    #[cfg(windows)]
+    let _ = w.with_webview(move |view| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        let level = if shown { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW };
+        // Older WebView2 versions don't have it; then nothing changes.
+        unsafe {
+            if let Ok(core) = view.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+                let _ = core.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+}
+
 pub(crate) fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.as_ref().show();
+        set_page_shown(&w, true);
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -44,7 +78,7 @@ static MINIMIZED: AtomicBool = AtomicBool::new(false);
 fn hide_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
-        let _ = w.as_ref().hide();
+        set_page_shown(&w, false);
     }
 }
 
@@ -52,12 +86,11 @@ fn hide_main(app: &tauri::AppHandle) {
 /// that never played anything loads its first song only while visible (src/lib/firstPlay.ts).
 #[tauri::command]
 fn page_wake(window: tauri::WebviewWindow, on: bool) {
-    let page = window.as_ref();
     if on {
-        let _ = page.show();
+        set_page_shown(&window, true);
     } else if !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false) {
         // The window may have been opened meanwhile; then the page stays.
-        let _ = page.hide();
+        set_page_shown(&window, false);
     }
 }
 
@@ -88,6 +121,7 @@ pub fn run() {
             page_wake,
         ])
         .setup(|app| {
+            create_main(app.handle())?;
             // No tray (some shells have none) only means closing quits, as on Linux.
             if let Err(e) = tray::build(app.handle()) {
                 eprintln!("tray unavailable: {e}");
@@ -114,7 +148,7 @@ pub fn run() {
                 let minimized = window.is_minimized().unwrap_or(false);
                 if MINIMIZED.swap(minimized, Ordering::Relaxed) != minimized {
                     if let Some(w) = window.app_handle().get_webview_window("main") {
-                        let _ = if minimized { w.as_ref().hide() } else { w.as_ref().show() };
+                        set_page_shown(&w, !minimized);
                     }
                 }
             }
@@ -131,5 +165,11 @@ mod tests {
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["identifier"], super::APP_ID);
+    }
+
+    #[test]
+    fn the_cache_limit_joins_the_configured_arguments() {
+        assert_eq!(super::browser_args(Some("--a --b=c"), 150), "--a --b=c --disk-cache-size=157286400");
+        assert_eq!(super::browser_args(None, 100), "--disk-cache-size=104857600");
     }
 }
