@@ -24,8 +24,15 @@ const MIME: Record<string, string> = {
   ".png": "image/png",
 };
 
-/** Serve static files from `root` on 127.0.0.1 at an ephemeral port; nothing outside `root` is reachable. */
-export async function startServer(root: string): Promise<{ port: number; close(): Promise<void> }> {
+/** Below the range Linux hands out for outgoing connections, so it is practically always free. */
+export const PORT = 18989;
+
+/**
+ * Serves static files from `root` on 127.0.0.1; nothing outside `root` is reachable. The port is
+ * part of the page's origin and Chromium stores the page's settings (library view, panel widths)
+ * per origin, so it stays the same between starts; if it is taken, any free one is used.
+ */
+export async function startServer(root: string, preferred = PORT): Promise<{ port: number; close(): Promise<void> }> {
   const base = await realpath(resolve(root));
 
   const server = http.createServer(async (req, res) => {
@@ -64,10 +71,15 @@ export async function startServer(root: string): Promise<{ port: number; close()
     }
   });
 
-  await new Promise<void>((ok, fail) => {
-    server.once("error", fail);
-    server.listen(0, "127.0.0.1", ok);
-  });
+  const listen = (port: number) =>
+    new Promise<void>((ok, fail) => {
+      server.once("error", fail);
+      server.listen(port, "127.0.0.1", () => {
+        server.off("error", fail);
+        ok();
+      });
+    });
+  await listen(preferred).catch(() => listen(0));
   const { port } = server.address() as AddressInfo;
   return {
     port,
