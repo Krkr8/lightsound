@@ -50,7 +50,7 @@ export function seekTo(ms: number): void {
 /** Moves forward or back; quick presses add up. */
 export function seekBy(delta: number): void {
   const recent = lastSeek.uri === player.state.trackUri && Date.now() - lastSeek.at < SEEK_SETTLE_MS;
-  seekTo((recent ? lastSeek.to : player.position) + delta);
+  seekTo((recent ? lastSeek.to : positionAt(player.state, Date.now())) + delta);
 }
 
 /**

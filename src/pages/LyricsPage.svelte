@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type Lyrics } from "../lib/ipc";
-  import { player } from "../lib/player.svelte";
+  import { player, positionAt } from "../lib/player.svelte";
+  import { followSong } from "../lib/songClock";
+  import { page } from "../lib/page.svelte";
   import { ui } from "../lib/ui.svelte";
   import { activeLine, parseLrc, plainLines, type LyricLine } from "../lib/lrc";
   import { coverColor, lyricsPalette } from "../lib/coverColor";
@@ -31,7 +33,7 @@
   const s = $derived(player.state);
   // Primitives, so the effects below re-run only when the song or cover really changes (the
   // state object is replaced on every player event).
-  const trackUri = $derived(player.state.trackUri);
+  const trackUri = $derived(player.shown.trackUri);
   const coverUrl = $derived(player.state.coverUrl);
   const narrow = $derived(ui.widths.main < 600);
 
@@ -57,8 +59,8 @@
       view = { kind: "loading" };
       const req = { uri, artist: s.artists[0]?.name ?? "", title: s.title, album: s.album ?? "", durationMs: s.durationMs };
       api.lyrics(req).then(
-        (l) => { if (player.state.trackUri === uri) view = toView(l); },
-        () => { if (player.state.trackUri === uri) view = { kind: "error" }; },
+        (l) => { if (trackUri === uri) view = toView(l); },
+        () => { if (trackUri === uri) view = { kind: "error" }; },
       );
     });
   });
@@ -71,7 +73,16 @@
     });
   });
 
-  const active = $derived(view.kind === "synced" ? activeLine(view.lines, player.position) : -1);
+  // Wakes when the next line starts, not on a fixed clock: exact, and idle in between.
+  let active = $state(-1);
+  $effect(() => {
+    const lines = view.kind === "synced" ? view.lines : null;
+    const state = player.state;
+    if (!page.visible) return;
+    const update = () => { active = lines ? activeLine(lines, positionAt(state, Date.now())) : -1; };
+    update();
+    if (lines) return followSong(state, (ms) => lines[activeLine(lines, ms) + 1]?.timeMs ?? null, update);
+  });
 
   // Keep the sung line in view, unless the user scrolled in the last few seconds.
   let userScrollAt = 0;
