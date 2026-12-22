@@ -14,7 +14,7 @@ Tauri window instead; [Windows](#windows) says what differs.
 ┌─ Main process (Node, electron/) ─────────┐        ┌─ Renderer (one sandboxed page) ─────┐
 │ auth, tokens, Web API client, lyrics,    │ ◀────▶ │ Svelte interface (src/)             │
 │ poller, settings, tray, updater          │ bridge │ Web Playback SDK (src/lib/sdk.ts)   │
-│ static server on 127.0.0.1:<random port> │        │ Media Session (media keys, MPRIS)   │
+│ static server on 127.0.0.1:18989         │        │ Media Session (media keys, MPRIS)   │
 └───────┬───────────────┬──────────────┬───┘        └───────────────┬─────────────────────┘
         │ HTTPS         │ HTTPS        │ HTTPS                      │ HTTPS, websocket
         ▼               ▼              ▼                            ▼
@@ -63,7 +63,9 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
   connections only to the app and Spotify's hosts. The page can't navigate away, and new
   windows open in the system browser.
 - Widevine needs a secure context, so the interface is served from
-  `http://127.0.0.1:<random port>` by a small server that only serves the packaged files.
+  `http://127.0.0.1:18989` by a small server that only serves the packaged files. The port stays
+  the same because Chromium keeps the page's own settings (library view, panel widths) per
+  address; if it is taken, the app uses any free one for that run.
 - Only the media-key-system permission is granted to Spotify's SDK; fullscreen is granted to the
   app's own page.
 
@@ -100,6 +102,8 @@ the same way. It exists to read an artist's top tracks and
 monthly listeners, songs' total plays, and the contents of playlists you follow but don't own
 from Spotify's internal endpoints, because the Web API doesn't serve them (any more). That path is unofficial. Nothing else depends on it.
 
+Logging out restarts the app, so nothing of one account is left in the page for the next.
+
 0.x users: on first start the app reads the old settings file, which keeps its place and format,
 and moves the old keyring entry into `safeStorage` once. If either step fails, it shows the
 sign-in screen.
@@ -113,6 +117,11 @@ play, pause, skip, seek and volume go straight to the SDK player and cost no Web
 Starting an album, playlist or song, shuffle and repeat are Web API calls aimed at this device,
 and every control goes through the Web API when another device is playing. The volume slider
 follows a curve (`gain = position^1.66`) so its middle sounds about half as loud.
+
+The time and the progress bar move once per second of the song, and synced lyrics wake exactly
+when the next line starts (`src/lib/songClock.ts`); both rest while the window is hidden. So do
+the lookups made for each new song (queue, heart, plays, artist, lyrics): they follow the song on
+screen (`player.shown`), and catch up when the window opens again.
 
 Renaming the device restarts LightSound: a second SDK player in the same page registers the new
 name with Spotify but never becomes playable. The app disconnects its player, relaunches itself
@@ -212,6 +221,8 @@ WebView2, which plays Widevine-protected audio, so the installer carries no brow
   rests. Chromium doesn't load music in a hidden page that has never played anything, so when
   a first song starts there (from a phone, say), `src/lib/firstPlay.ts` makes the page visible
   behind the closed window (`page_wake`) until the song moves.
+- **Memory in the tray.** While the page is hidden, WebView2 is asked to keep its memory low
+  (`set_page_shown` in `lib.rs`); music goes on.
 - **Updates.** Tauri's updater plugin reads `latest.json` from the latest GitHub release.
   Updates are signed with LightSound's release key, and the app checks the signature against
   the public key in `tauri.conf.json` before it runs the installer.
@@ -232,6 +243,14 @@ has focus.
 | Settings and Client ID | `~/.config/lightsound/settings.json` |
 | Encrypted sign-ins, Chromium profile (including Widevine) | `~/.config/lightsound/` |
 | Downloaded updates | the updater's cache folder, removed after install |
+
+Chromium's cache in the profile holds played songs (encrypted) and covers. Settings → Disk space
+for played songs limits it (`disk_cache_mb`, 150 MB unless changed). Chromium takes the limit as
+`--disk-cache-size` when it starts, so a new one applies after a restart; `electron/main.ts` and
+`create_main` in `src-tauri/src/lib.rs` pass it. One file may take at most an eighth of it, which
+is why the smallest choice is 100 MB: a long song has to fit. On Linux a cache over the limit is trimmed
+as the app starts. On Windows Chromium waits five minutes first, or starts an empty cache if it is
+more than 80 MB over.
 
 ## Measuring memory
 

@@ -26,6 +26,9 @@ import { migrateFromLegacy, type MigrateIo } from "./migrate";
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
 const settings = new SettingsStore(fileSettingsIo(settingsFilePath()));
+// Chromium reads this before the app is ready. Its cache holds played songs and covers; left alone it grows
+// to hundreds of MB.
+app.commandLine.appendSwitch("disk-cache-size", String(settings.get().disk_cache_mb * 1024 * 1024));
 const noEncryption = { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => "" };
 const electronCipher = {
   isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -174,6 +177,9 @@ async function createWindow(): Promise<void> {
   const origin = new URL(url).origin;
 
   const ses = session.defaultSession;
+  // No spell checking. Turning it off is not enough: Chromium still downloads its dictionary from
+  // Google, unless there is no language to check.
+  ses.setSpellCheckerLanguages([]);
   ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
     cb(allowPermission(permission, details.requestingUrl ? new URL(details.requestingUrl).origin : "", origin));
   });
@@ -193,6 +199,7 @@ async function createWindow(): Promise<void> {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: false,
       preload: join(__dirname, "preload.cjs"),
     },
   });

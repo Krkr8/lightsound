@@ -20,15 +20,17 @@
 
   const s = $derived(player.state);
   const liked = $derived(s.trackUri ? likes.has(s.trackUri) : false);
-  // Primitives: the state object is replaced on every player event.
+  // Primitives: the state object is replaced on every player event. The lookups follow the song on
+  // screen, so a hidden window asks for nothing.
   const trackUri = $derived(player.state.trackUri);
+  const shownUri = $derived(player.shown.trackUri);
   $effect(() => {
-    const uri = trackUri;
+    const uri = shownUri;
     untrack(() => { if (uri) plays.ensure([uri]); });
   });
   const trackPlays = $derived(plays.get(trackUri));
 
-  const artistId = $derived(player.state.artists[0]?.uri?.split(":")[2]);
+  const artistId = $derived(player.shown.artistId);
   let listeners = $state<number | null>(null);
   $effect(() => {
     const id = artistId;
@@ -42,11 +44,11 @@
   const cache = new Map<string, Artist>();
   let artist = $state<Artist | null>(null);
   $effect(() => {
-    const id = player.state.artists[0]?.uri?.split(":")[2];
+    const id = artistId;
     untrack(() => {
       if (!id) { artist = null; return; }
       if (cache.has(id)) { artist = cache.get(id)!; return; }
-      api.artist(id).then((a) => { cache.set(id, a); if (player.state.artists[0]?.uri?.endsWith(id)) { artist = a; likes.ensure([a.uri]); } }, () => {});
+      api.artist(id).then((a) => { cache.set(id, a); if (artistId === id) { artist = a; likes.ensure([a.uri]); } }, () => {});
     });
   });
   const following = $derived(artist ? likes.has(artist.uri) : false);

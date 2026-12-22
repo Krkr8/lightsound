@@ -9,6 +9,8 @@ files:
   - dist/**
   - dist-electron/**
   - package.json
+  # esbuild and Vite have bundled everything the app uses.
+  - "!node_modules"
 extraResources:
   - from: build/icons/32x32.png
     to: icons/32x32.png

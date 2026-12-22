@@ -28,7 +28,7 @@ beforeAll(async () => {
   writeFileSync(join(root, "index.html"), "<h1>hi</h1>");
   writeFileSync(join(root, "assets", "a.js"), "1");
   writeFileSync(join(base, "secret.txt"), "SECRET");
-  srv = await startServer(root);
+  srv = await startServer(root, 0);
 });
 afterAll(() => srv.close());
 
@@ -60,5 +60,18 @@ describe("server", () => {
     const r = await raw("/nope.js");
     expect(r.status).toBe(404);
     expect(String(r.headers["content-security-policy"])).toContain("default-src 'self'");
+  });
+});
+
+describe("port", () => {
+  it("is the same on every start, or a free one when it is taken", async () => {
+    const first = await startServer(root, 0);
+    const taken = await startServer(root, first.port);
+    expect(taken.port).not.toBe(first.port);
+    await taken.close();
+    await first.close();
+    const again = await startServer(root, first.port);
+    expect(again.port).toBe(first.port);
+    await again.close();
   });
 });

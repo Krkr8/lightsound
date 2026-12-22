@@ -41,6 +41,12 @@ describe("SettingsStore", () => {
     expect(new SettingsStore(io).get()).toEqual({ ...DEFAULT_SETTINGS, bitrate: 96, client_id: "abc" });
   });
 
+  it("the cache limit is one of those offered", () => {
+    expect(new SettingsStore(memoryIo('{"cache_size_mb":1024}')).get().disk_cache_mb).toBe(150);
+    expect(new SettingsStore(memoryIo('{"disk_cache_mb":500}')).get().disk_cache_mb).toBe(500);
+    for (const bad of ["7", "-1", '"300"', "1e12"]) expect(new SettingsStore(memoryIo(`{"disk_cache_mb":${bad}}`)).get().disk_cache_mb).toBe(150);
+  });
+
   it("keeps 0.x snake_case keys", () => {
     const io = memoryIo();
     new SettingsStore(io).update({ device_name: "Desk" });

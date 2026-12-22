@@ -95,6 +95,10 @@
   .text { display: flex; flex-direction: column; min-width: 0; }
   .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
   .meta { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
+  /* Rows scrolled out of view cost nothing. That clips what they draw to their own box, so the focus outline goes inside. */
+  .list li, .compact li { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+  .compact li { contain-intrinsic-height: auto var(--row-h-compact); }
+  .list .row:focus-visible, .compact .row:focus-visible { outline-offset: -2px; }
   /* Compact: one 32 px line, "Name • Type". */
   .compact .row { height: var(--row-h-compact); padding: 0 var(--sp-8); }
   .compact .text { flex-direction: row; gap: var(--sp-4); align-items: baseline; }

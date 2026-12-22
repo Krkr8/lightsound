@@ -143,6 +143,25 @@ describe("requests", () => {
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["PUT http://x/me/library", "PUT http://x/me/library", "DELETE http://x/me/library"]);
     expect(JSON.parse(calls[0].body!).uris).toHaveLength(40);
   });
+  it("asks only for the playlist fields it reads, and still for the paging ones", async () => {
+    const { api, calls } = setup([
+      ok({ id: "pl1", name: "Mix", uri: "spotify:playlist:pl1", description: null, images: [], owner: { id: "me", display_name: "Me", uri: null }, items: { total: 75 } }),
+      ok({ limit: 100, offset: 100, total: 101, next: null, items: [{ added_at: "2026-01-01", item: { type: "track", id: "t", name: "T", uri: "spotify:track:t", duration_ms: 1, artists: [], album: null } }] }),
+    ]);
+    expect((await api.playlist("pl1")).items!.total).toBe(75);
+    const page = await api.playlistItems("pl1", 100);
+    expect([page.total, page.offset, page.next, page.items.length]).toEqual([101, 100, null, 1]);
+    const [head, items] = calls.map((c) => new URL(c.url));
+    expect(head!.pathname).toBe("/playlists/pl1");
+    expect(head!.searchParams.get("fields")).toMatch(/^id,name,uri,.*items\(total\)$/);
+    expect([items!.pathname, items!.searchParams.get("limit"), items!.searchParams.get("offset")]).toEqual(["/playlists/pl1/items", "100", "100"]);
+    expect(items!.searchParams.get("fields")).toMatch(/^limit,offset,total,next,items\(added_at,item\(type,/);
+  });
+  it("counts the liked songs from a single-song page", async () => {
+    const { api, calls } = setup([ok({ limit: 1, offset: 0, total: 812, next: null, items: [] })]);
+    expect(await api.savedTotal()).toBe(812);
+    expect(calls[0].url).toBe("http://x/me/tracks?limit=1");
+  });
   it("create playlist posts the name, private", async () => {
     const body = { id: "pl9", name: "My Playlist #3", uri: "spotify:playlist:pl9", images: [], owner: { id: "me", display_name: "Me", uri: null }, description: null, items: null };
     const { api, calls } = setup([ok(body, 201)]);

@@ -8,6 +8,7 @@
   import { openExternal } from "../lib/transport";
   import { appVersion } from "../lib/transport";
   import { MAX_DEVICE_NAME } from "../lib/collections";
+  import { DISK_CACHE_MB } from "../../core/settings";
 
   let settings = $state<Settings | null>(null);
 
@@ -56,17 +57,22 @@
   });
 
   let queue: Promise<unknown> = Promise.resolve();
+  /** The cache limit was changed here; it applies at the next start. */
+  let cacheChanged = $state(false);
+  const sizeLabel = (mb: number) => (mb >= 1000 ? `${mb / 1000} GB` : `${mb} MB`);
 
   /** Shows the change right away and saves in order; a failed save reloads what is really stored. */
-  function save(patch: { closeToTray?: boolean }) {
+  function save(patch: { closeToTray?: boolean; diskCacheMb?: number }) {
     if (!settings) return;
     settings = {
       ...settings,
       close_to_tray: patch.closeToTray ?? settings.close_to_tray,
+      disk_cache_mb: patch.diskCacheMb ?? settings.disk_cache_mb,
     };
     queue = queue.then(() => api.updateSettings(patch)).catch(async (e) => {
       notify.error(e);
       settings = await api.getSettings().catch(() => settings);
+      cacheChanged = false;
     });
   }
 </script>
@@ -101,6 +107,23 @@
           onclick={() => save({ closeToTray: !settings!.close_to_tray })}>
           <span class="knob"></span>
         </button>
+      </div>
+
+      <div class="row">
+        <div class="text">
+          <label class="row-label" for="disk-cache">Disk space for played songs</label>
+          <span class="desc" role="status">
+            {#if cacheChanged}The new limit applies after a restart.
+            {:else}Songs and covers are kept on this computer so they don't download again. The oldest go first.{/if}
+          </span>
+        </div>
+        <div class="control">
+          {#if cacheChanged}<button class="action" onclick={() => queue.then(() => api.restartApp()).catch(notify.error)}>Restart now</button>{/if}
+          <select id="disk-cache" value={settings.disk_cache_mb}
+            onchange={(e) => { save({ diskCacheMb: Number(e.currentTarget.value) }); cacheChanged = true; }}>
+            {#each DISK_CACHE_MB as mb (mb)}<option value={mb}>{sizeLabel(mb)}</option>{/each}
+          </select>
+        </div>
       </div>
     </section>
 
@@ -177,6 +200,14 @@
   .rename input:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
   .rename input:focus { box-shadow: inset 0 0 0 2px var(--text); }
   .rename input::placeholder { color: var(--text-2); }
+  .control { flex: none; display: flex; align-items: center; gap: 8px; }
+  select {
+    appearance: none; width: 104px; height: 32px; padding: 0 32px 0 12px; border: 0; border-radius: 4px; outline: none; cursor: pointer;
+    color: var(--text); font: inherit; font-size: 14px; color-scheme: dark; box-shadow: inset 0 0 0 1px var(--hover);
+    background: var(--elevated) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23b3b3b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  }
+  select:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
+  select:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
   .page { height: 100%; overflow-y: auto; padding: 24px 32px 48px; }
   .page > * { max-width: 760px; }
   h1 { margin: 8px 0 24px; font-size: 32px; letter-spacing: -0.02em; }

@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { api, events, type AuthStatus } from "./lib/ipc";
   import { player, emptyState } from "./lib/player.svelte";
+  import { followSong, nextSecond } from "./lib/songClock";
+  import { page } from "./lib/page.svelte";
   import { showState } from "./lib/playback";
   import { RelaySession, SdkFrameSession, installMediaSession, plainMetadata, sdkFrame } from "./lib/mediaSession";
   import { engine } from "./lib/engine.svelte";
@@ -61,6 +63,14 @@
     refreshStatus();
   }
 
+  // The time and the progress bar move once a second, and not at all while nobody can see them.
+  $effect(() => {
+    if (!page.visible) return;
+    player.now = Date.now();
+    return followSong(player.state, nextSecond, () => { player.now = Date.now(); });
+  });
+  $effect(() => { if (page.visible) player.show(); });
+
   let syncMedia: () => void = () => {};
   $effect(() => { void player.state; syncMedia(); });
 
@@ -100,9 +110,7 @@
     api.playerState().then((s) => { if (s.trackUri) player.state = s; }).catch(() => {});
     const onResize = () => { ui.windowWidth = window.innerWidth; ui.windowHeight = window.innerHeight; };
     window.addEventListener("resize", onResize);
-    const tick = setInterval(() => { if (player.state.playing) player.now = Date.now(); }, 250);
     return () => {
-      clearInterval(tick);
       clearInterval(mediaTick);
       window.removeEventListener("message", onMessage);
       stopShellMedia();

@@ -21,7 +21,7 @@ const engineStatus: EngineStatus = ({
   error: { state: "error", message: "The player stopped. Restarting…" },
 } as Record<string, EngineStatus>)[params.get("engine") ?? ""] ?? { state: "ready" };
 let settings: Settings = {
-  client_id: "0123456789abcdef0123456789abcdef", bitrate: 320, normalisation: true, cache_size_mb: 1024,
+  client_id: "0123456789abcdef0123456789abcdef", bitrate: 320, normalisation: true, cache_size_mb: 1024, disk_cache_mb: 150,
   close_to_tray: true, volume: 40000, device_name: null,
 };
 
@@ -204,6 +204,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       settings = {
         ...settings,
         close_to_tray: (args.closeToTray as boolean | null) ?? settings.close_to_tray,
+        disk_cache_mb: (args.diskCacheMb as number | null) ?? settings.disk_cache_mb,
       };
       return settings;
     case "rename_device": {
@@ -213,6 +214,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       devices = devices.map((d) => (d.id === "dev-self" ? { ...d, name: name || "LightSound" } : d));
       return settings;
     }
+    case "restart_app": location.reload(); return null;
     case "log_out": loggedOut = true; return null;
     case "me": return { id: "me", display_name: "Alex Rivera", images: [] };
     case "my_playlists": return page(playlists, offset, 50);
@@ -238,6 +240,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       };
     }
     case "saved_tracks": return page(liked.filter((s) => saved.has(s.track.uri)), offset, 50);
+    case "saved_total": return liked.filter((s) => saved.has(s.track.uri)).length;
     case "saved_albums": return page(savedAlbums.filter((s) => saved.has(s.album.uri)), offset, 50);
     case "followed_artists": return { items: followed, total: followed.length, next_after: null };
     case "album": return albums.find((a) => a.id === id) ?? albums[0];

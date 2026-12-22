@@ -31,8 +31,8 @@
   const linePct = $derived(s.durationMs > 0 ? Math.min(100, Math.max(0, (position / s.durationMs) * 100)) : 0);
 
   const liked = $derived(s.trackUri ? likes.has(s.trackUri) : false);
-  // Re-run only when the song changes (a derived primitive; the state object changes on every event).
-  const trackUri = $derived(player.state.trackUri);
+  // Re-run only when the song on screen changes (a derived primitive; the state object changes on every event).
+  const trackUri = $derived(player.shown.trackUri);
   $effect(() => {
     const uri = trackUri;
     untrack(() => { if (uri) likes.ensure([uri]); });
