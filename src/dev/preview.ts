@@ -268,6 +268,12 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "top_tracks": return emptyAccount ? [] : [0, 13, 40, 22, 5, 61, 30, 70, 2, 51].map((i) => allTracks[i]);
     case "queue": return { currently_playing: trackByUri.get(state.trackUri ?? "") ?? null, queue: upNext() };
     case "add_to_queue": { const t = trackByUri.get(args.uri as string); if (t) userQueue.push(t); return null; }
+    case "shuffle_queue": {
+      const next = upNext().map((t) => ({ t, k: Math.random() })).sort((a, b) => a.k - b.k).map((x) => x.t);
+      userQueue.length = 0;
+      context = [trackByUri.get(state.trackUri ?? "")!, ...next];
+      return null;
+    }
     case "devices": return devices;
     case "transfer_playback": devices = devices.map((d) => ({ ...d, is_active: d.id === args.deviceId })); return null;
     case "library_contains": return (args.uris as string[]).map((u) => saved.has(u));

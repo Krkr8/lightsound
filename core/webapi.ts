@@ -77,9 +77,10 @@ export function encodeQuery(q: string): string {
 }
 
 /** Body for `PUT /me/player/play`: a context (album/playlist) or a list of tracks. */
-export function playBody(contextUri: string | null, uris: string[], startUri: string | null): Record<string, unknown> {
+export function playBody(contextUri: string | null, uris: string[], startUri: string | null, positionMs?: number): Record<string, unknown> {
   const b: Record<string, unknown> = contextUri !== null ? { context_uri: contextUri } : { uris };
   if (startUri !== null) b.offset = { uri: startUri };
+  if (positionMs !== undefined) b.position_ms = Math.round(positionMs);
   return b;
 }
 

@@ -3,7 +3,8 @@ import { DISK_CACHE_MB, cleanDeviceName, type SettingsStore } from "./settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
-import { playlistItemTrack, type PlayerState } from "./models";
+import { playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
+import { QUEUE_WINDOW, addedInFront, mix, sampleList, songUris, stillWaiting } from "./shuffleQueue";
 import type { Token, TokenKind } from "./types";
 import type { LyricsClient } from "./lyrics";
 import type { Updater } from "./updater";
@@ -33,6 +34,10 @@ export interface Runtime {
   lastState: PlayerState | null;
   /** Latest state from this computer's SDK player, kept while a remote device owns the bar. */
   localState: PlayerState | null;
+  /** Songs last started as a plain list (Liked Songs, a shuffled queue): Spotify can't say what such a list holds. */
+  list?: string[] | null;
+  /** Songs added with "Add to queue" that haven't played yet, oldest first. */
+  added?: string[];
 }
 
 export interface Ctx {
@@ -203,6 +208,26 @@ async function signInWith(ctx: Ctx, kind: TokenKind, clientId: string, scopes: s
   ctx.tokens.save(kind, token);
 }
 
+/**
+ * More songs from what is playing, for when the queue Spotify shows is full and so may go on.
+ * Played in order, only songs after the last queued one count, if the pages read contain it.
+ */
+async function songsAfter(ctx: Ctx, lastQueued: string): Promise<string[]> {
+  const playback = await ctx.api.currentPlayback();
+  if (!playback) return [];
+  const [, kind, id] = (playback.context ?? "").split(":");
+  let songs: string[] = [];
+  if (!playback.context) songs = ctx.runtime.list ?? [];
+  else if (kind === "album") songs = songUris(await sampleList((offset) => ctx.api.albumTracks(id, offset)));
+  else if (kind === "playlist") songs = songUris(await sampleList((offset) => registry.playlist_tracks({ id, offset }, ctx) as Promise<Paging<Track>>));
+  else if (playback.context.endsWith(":collection"))
+    songs = songUris(await sampleList(async (offset) => {
+      const page = await ctx.api.savedTracks(offset);
+      return { ...page, items: page.items.map((s) => s.track) };
+    }));
+  return playback.shuffle_state ? songs : songs.slice(songs.lastIndexOf(lastQueued) + 1);
+}
+
 const effectiveName = (custom: string | null) => custom ?? APP_NAME;
 
 /** The only commands the interface may invoke. */
@@ -283,6 +308,7 @@ export const registry: Record<string, Command> = {
   report_state: async (a, ctx) => {
     const s = a.state as PlayerState | null;
     if (!s || typeof s !== "object" || typeof s.playing !== "boolean" || typeof s.volume !== "number" || typeof s.positionMs !== "number") throw bad("state");
+    if (s.trackUri !== ctx.runtime.localState?.trackUri) ctx.runtime.added = stillWaiting(ctx.runtime.added, s.trackUri);
     ctx.runtime.localState = s;
     ctx.setLocalPlaying(s.playing);
     // This computer started playing while another device owns the bar: check soon who is active.
@@ -321,6 +347,7 @@ export const registry: Record<string, Command> = {
     const t = target(ctx);
     const body = playBody(str(a, "contextUri"), [], optStr(a, "trackUri"));
     await send(ctx, t, () => ctx.api.playOn(t.device, body));
+    ctx.runtime.list = null;
   },
   play_tracks: async (a, ctx) => {
     const uris = strs(a, "uris");
@@ -328,6 +355,26 @@ export const registry: Record<string, Command> = {
     const t = target(ctx);
     const body = playBody(null, uris, optStr(a, "startUri"));
     await send(ctx, t, () => ctx.api.playOn(t.device, body));
+    ctx.runtime.list = uris;
+  },
+  /** Puts the upcoming songs in random order; the song that is playing carries on. */
+  shuffle_queue: async (_a, ctx) => {
+    const t = target(ctx);
+    const playing = ctx.runtime.lastState?.trackUri ?? null;
+    const { currently_playing: now, queue } = await ctx.api.queue();
+    // Spotify plays these first whatever is started; in the list too, they would play twice.
+    const added = queue.slice(0, addedInFront(queue, ctx.runtime.added ?? [])).map((s) => s.uri);
+    const rest = queue.slice(added.length).filter((s) => !added.includes(s.uri));
+    if (!now || songUris([now]).length === 0 || songUris(rest).length < 2) throw new Error("There is nothing to shuffle.");
+    // Without these the songs in the queue still get shuffled; the music just ends sooner.
+    const more = queue.length < QUEUE_WINDOW ? [] : await songsAfter(ctx, queue[queue.length - 1].uri).catch(() => []);
+    const uris = mix(now.uri, rest, more.filter((u) => !added.includes(u)));
+    await send(ctx, t, () => {
+      const s = ctx.runtime.lastState;
+      if ((s?.trackUri ?? null) !== playing) throw new Error("The song just changed. Try again.");
+      return ctx.api.playOn(t.device, playBody(null, uris, now.uri, s ? positionNow(s) : 0));
+    });
+    ctx.runtime.list = uris;
   },
   set_shuffle: async (a, ctx) => {
     const t = target(ctx);
@@ -341,7 +388,11 @@ export const registry: Record<string, Command> = {
     await send(ctx, t, () => ctx.api.repeatOn(t.device, mode), { repeat: mode });
   },
   queue: async (a, ctx) => ctx.api.queue(auto(a)),
-  add_to_queue: async (a, ctx) => ctx.api.addToQueue(str(a, "uri")),
+  add_to_queue: async (a, ctx) => {
+    const uri = str(a, "uri");
+    await ctx.api.addToQueue(uri);
+    ctx.runtime.added = [...(ctx.runtime.added ?? []), uri];
+  },
   devices: async (_a, ctx) => {
     ctx.burst();
     return ctx.api.devices();

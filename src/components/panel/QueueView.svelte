@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { Shuffle } from "@lucide/svelte";
   import { player } from "../../lib/player.svelte";
   import { queue } from "../../lib/queue.svelte";
   import { home } from "../../lib/home.svelte";
@@ -32,6 +33,11 @@
       <section>
         <div class="head"><h2 data-region="q-heading:text">Now playing</h2></div>
         {#if now}<ul><QueueRow track={now} current region="q-row" /></ul>{:else}<p class="hint">Nothing is playing.</p>{/if}
+        {#if now}
+          <button class="shuffle" disabled={upNext.length < 2 || queue.shuffling} onclick={() => queue.shuffle()}>
+            <Shuffle size={16} />{queue.shuffling ? "Shuffling…" : "Shuffle queue"}
+          </button>
+        {/if}
       </section>
       <section>
         <div class="head"><h2>{from ? `Next from: ${from}` : "Next up"}</h2></div>
@@ -69,6 +75,12 @@
   .head { display: flex; align-items: center; height: 32px; padding: 0 var(--sp-8); margin-bottom: 2px; }
   h2 { margin: 0; font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-bold); }
   ul { margin: 0; padding: 0; }
+  .shuffle {
+    display: flex; align-items: center; justify-content: center; gap: var(--sp-8); height: 32px; margin: var(--sp-8) var(--sp-8) 0; padding: 0 var(--sp-16);
+    border-radius: var(--radius-pill); background: var(--hover); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text);
+  }
+  .shuffle:hover:not(:disabled) { background: var(--tinted); }
+  .shuffle:disabled { opacity: 0.5; }
   .hint { padding: 0 var(--sp-8); color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
   .empty { padding: 0 var(--sp-8); color: var(--text-2); }
   .empty h2 { color: var(--text); }

@@ -260,6 +260,91 @@ describe("Web API only commands aim at the SDK device", () => {
     ]);
     expect(events).toEqual([]);
   });
+  describe("shuffle_queue", () => {
+    const song = (i: number) => ({ uri: `spotify:track:${i}`, is_local: false, is_playable: true });
+    const songs = (a: number, b: number) => Array.from({ length: b - a }, (_, i) => song(a + i));
+    const page = (all: ReturnType<typeof song>[], size: number) => (offset: number) =>
+      ({ items: all.slice(offset, offset + size), total: all.length, offset, limit: size, next: offset + size < all.length ? "more" : null });
+    const sent = (calls: [string, ...unknown[]][]) => calls.find((c) => c[0] === "playOn")![2] as { uris: string[]; offset: object; position_ms: number };
+    const start = (queue: unknown[], playback: object | null = null, api: Record<string, (...a: any[]) => unknown> = {}, remote = false) => {
+      const f = fake({ playing: false, remote, api: { queue: () => ({ currently_playing: song(0), queue }), currentPlayback: () => playback, ...api } });
+      f.ctx.runtime.lastState = { ...f.ctx.runtime.lastState!, trackUri: "spotify:track:0", positionMs: 47_000, durationMs: 200_000 };
+      return f;
+    };
+
+    it("sends the playing song from where it is, then the queue in another order, in one request", async () => {
+      const { ctx, calls } = start(songs(1, 9));
+      await run(ctx, "shuffle_queue");
+      expect(calls.map((c) => c[0])).toEqual(["queue", "playOn"]);
+      expect(calls[1][1]).toBe("dev1");
+      const body = sent(calls);
+      expect(body).toMatchObject({ offset: { uri: "spotify:track:0" }, position_ms: 47_000 });
+      expect(body.uris[0]).toBe("spotify:track:0");
+      expect(body.uris).not.toEqual(songs(0, 9).map((s) => s.uri));
+      expect([...body.uris].sort()).toEqual(songs(0, 9).map((s) => s.uri).sort());
+    });
+    it("goes to the device that is playing", async () => {
+      const { ctx, calls } = start(songs(1, 5), null, {}, true);
+      await run(ctx, "shuffle_queue");
+      expect(calls.find((c) => c[0] === "playOn")![1]).toBeNull();
+    });
+    it("carries on with the album's later songs when the queue shown is full", async () => {
+      const { ctx, calls } = start(songs(11, 31), { context: "spotify:album:al", shuffle_state: false },
+        { albumTracks: (_id: string, offset: number) => page([...songs(1, 11), song(0), ...songs(11, 40)], 50)(offset) });
+      await run(ctx, "shuffle_queue");
+      expect([...sent(calls).uris].sort()).toEqual([song(0), ...songs(11, 40)].map((s) => s.uri).sort());
+    });
+    it("fills up to 100 songs from a playlist and from Liked Songs, in few requests", async () => {
+      const shapes = {
+        "spotify:playlist:pl": { playlistItems: (_id: string, offset: number) => ({ ...page(songs(0, 300), 100)(offset), items: page(songs(0, 300), 100)(offset).items.map((item) => ({ item: { ...item, type: "track", id: item.uri.split(":")[2] } })) }) },
+        "spotify:user:me:collection": { savedTracks: (offset: number) => ({ ...page(songs(0, 474), 50)(offset), items: page(songs(0, 474), 50)(offset).items.map((track) => ({ track })) }) },
+      };
+      for (const [context, api] of Object.entries(shapes)) {
+        const { ctx, calls } = start(songs(1, 21), { context, shuffle_state: true }, api);
+        await run(ctx, "shuffle_queue");
+        const { uris } = sent(calls);
+        expect(uris.length).toBeGreaterThan(80);
+        expect(uris.length).toBeLessThanOrEqual(100);
+        expect(uris).toEqual(expect.arrayContaining(songs(0, 21).map((s) => s.uri)));
+        expect(calls.length).toBeLessThanOrEqual(5);
+      }
+    });
+    it("remembers a plain list, so shuffling again loses no song", async () => {
+      const { ctx, calls } = start(songs(1, 21), { context: null, shuffle_state: false });
+      await run(ctx, "play_tracks", { uris: songs(0, 60).map((s) => s.uri), startUri: null });
+      calls.length = 0;
+      await run(ctx, "shuffle_queue");
+      expect(sent(calls).uris).toHaveLength(60);
+      expect(ctx.runtime.list).toEqual(sent(calls).uris);
+    });
+    it("leaves songs added by hand in front, and doesn't play them twice", async () => {
+      const { ctx, calls } = start([song(50), song(51), ...songs(1, 9), song(50)]);
+      await run(ctx, "add_to_queue", { uri: "spotify:track:50" });
+      await run(ctx, "add_to_queue", { uri: "spotify:track:51" });
+      await run(ctx, "shuffle_queue");
+      expect([...sent(calls).uris].sort()).toEqual(songs(0, 9).map((s) => s.uri).sort());
+    });
+    it("shuffles a song added by hand like any other once it has played", async () => {
+      const { ctx, calls } = start([song(50), ...songs(1, 9)]);
+      await run(ctx, "add_to_queue", { uri: "spotify:track:50" });
+      for (const i of [50, 0]) await run(ctx, "report_state", { state: { playing: true, volume: 0, positionMs: 0, durationMs: 9, updatedAtMs: Date.now(), trackUri: `spotify:track:${i}` } });
+      await run(ctx, "shuffle_queue");
+      expect(sent(calls).uris).toContain("spotify:track:50");
+    });
+    it("still shuffles what it knows when the rest can't be read", async () => {
+      const { ctx, calls } = start(songs(1, 21), null, { currentPlayback: () => { throw new ApiError("network", "offline"); } });
+      await run(ctx, "shuffle_queue");
+      expect(sent(calls).uris).toHaveLength(21);
+    });
+    it("changes nothing when the song changed meanwhile", async () => {
+      const f = start(songs(1, 9), null, { queue: () => { f.ctx.runtime.lastState = { ...f.ctx.runtime.lastState!, trackUri: "spotify:track:1" }; return { currently_playing: song(0), queue: songs(1, 9) }; } });
+      await expect(run(f.ctx, "shuffle_queue")).rejects.toBe("The song just changed. Try again.");
+      expect(f.calls.map((c) => c[0])).not.toContain("playOn");
+    });
+    it("says so when there is nothing to shuffle", async () => {
+      await expect(run(start([song(1)]).ctx, "shuffle_queue")).rejects.toBe("There is nothing to shuffle.");
+    });
+  });
   it("says so while the player is starting", async () => {
     const { ctx } = fake({ engine: null });
     await expect(run(ctx, "play_context", { contextUri: "x" })).rejects.toBe("The player is still starting. Try again in a moment.");

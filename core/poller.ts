@@ -1,3 +1,4 @@
+import { stillWaiting } from "./shuffleQueue";
 import { toPlayerState, type CurrentPlayback, type PlayerState } from "./models";
 import type { Runtime } from "./commands";
 
@@ -218,7 +219,9 @@ export class Poller {
     const other = cp && cp.device.is_active && !(cp.device.id !== null && cp.device.id === rt.engineDeviceId) ? cp : null;
     if (other) {
       rt.remoteActive = true;
+      const before = rt.lastState?.trackUri;
       rt.lastState = toPlayerState(other, this.now());
+      if (rt.lastState.trackUri !== before) rt.added = stillWaiting(rt.added, rt.lastState.trackUri);
       if (rt.lastState.trackUri !== this.endedUri) this.endedUri = null;
       this.d.emit("player-state", rt.lastState);
     } else if (rt.remoteActive) {
