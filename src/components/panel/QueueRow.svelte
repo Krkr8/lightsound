@@ -1,8 +1,7 @@
 <script lang="ts">
   import { Play } from "@lucide/svelte";
   import type { Track } from "../../lib/ipc";
-  import { menu } from "../../lib/menu.svelte";
-  import { trackMenu, playInAlbum } from "../../lib/actions";
+  import { openSongMenu, playInAlbum } from "../../lib/actions";
   import { imageFor } from "../../lib/format";
   import Cover from "../Cover.svelte";
   import ArtistLinks from "../ArtistLinks.svelte";
@@ -12,7 +11,7 @@
   const r = (s: string) => (region ? `${region}${s}` : undefined);
 </script>
 
-<li class="row" class:current data-region={r("")} oncontextmenu={(e) => { e.preventDefault(); menu.open(e, trackMenu(t)); }}>
+<li class="row" class:current data-region={r("")} oncontextmenu={(e) => openSongMenu(e, t)}>
   <span class="cover" data-region={r("-image")}>
     <Cover src={imageFor(t.album?.images, 48)} size={48} />
     <button class="play" aria-label="Play {t.name}" onclick={() => playInAlbum(t)}><Play size={16} fill="currentColor" /></button>

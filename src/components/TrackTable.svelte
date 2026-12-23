@@ -4,8 +4,7 @@
   import type { Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
-  import { menu } from "../lib/menu.svelte";
-  import { addOrSave, goToUri, trackMenu } from "../lib/actions";
+  import { addOrSave, goToUri, openSongMenu, openSongMenuAt } from "../lib/actions";
   import { formatAddedAt, formatDuration, imageFor } from "../lib/format";
   import { trackColumns } from "../lib/layout";
   import { visibleRange } from "../lib/virtualRows";
@@ -142,20 +141,11 @@
   const cover = $derived(showCover && !compact);
   const r = (name: string, i = 0) => (regions && i === 0 ? name : undefined);
 
-  function openMenu(e: MouseEvent, t: Track) {
-    e.preventDefault();
-    e.stopPropagation();
-    menu.open(e, trackMenu(t));
-  }
-  function openMenuAt(el: HTMLElement, t: Track) {
-    const b = el.getBoundingClientRect();
-    menu.open({ clientX: b.left, clientY: b.bottom }, trackMenu(t));
-  }
   function rowKey(e: KeyboardEvent, t: Track, ok: boolean) {
     if (e.key === "Enter" && ok) onplay(t);
     else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault();
-      openMenuAt(e.currentTarget as HTMLElement, t);
+      openSongMenuAt(e.currentTarget as HTMLElement, t);
     }
   }
 </script>
@@ -190,7 +180,7 @@
       onclick={() => (selected = t.uri + i)}
       ondblclick={() => ok && onplay(t)}
       onkeydown={(e) => rowKey(e, t, ok)}
-      oncontextmenu={(e) => openMenu(e, t)}
+      oncontextmenu={(e) => openSongMenu(e, t)}
     >
       {#snippet playButton()}
         <button class="hover-play" aria-label={current && player.state.playing ? "Pause" : `Play ${t.name}`} disabled={!ok}
@@ -235,7 +225,7 @@
         {/if}
         <span class="dur" data-region={r("row-duration:text", i)}>{formatDuration(t.duration_ms)}</span>
         <button class="more" aria-label="More options for {t.name}"
-          onclick={(e) => { e.stopPropagation(); openMenuAt(e.currentTarget, t); }} ondblclick={(e) => e.stopPropagation()}>
+          onclick={(e) => { e.stopPropagation(); openSongMenuAt(e.currentTarget, t); }} ondblclick={(e) => e.stopPropagation()}>
           <Ellipsis size={16} />
         </button>
       </span>

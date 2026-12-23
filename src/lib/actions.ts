@@ -1,10 +1,10 @@
-import { api, type Track } from "./ipc";
+import { api, type PlayerState, type Track } from "./ipc";
 import { likes } from "./likes.svelte";
 import { library } from "./library.svelte";
 import { notify } from "./notify.svelte";
 import { queue } from "./queue.svelte";
 import { router, routeForUri } from "./router.svelte";
-import type { MenuItem } from "./menu.svelte";
+import { menu, type MenuItem } from "./menu.svelte";
 import { addMenu } from "./addMenu.svelte";
 import { nextPlaylistName } from "./collections";
 import type { PlaylistSummary } from "./ipc";
@@ -73,7 +73,41 @@ export function playInAlbum(t: Track): void {
   run(t.album?.uri ? api.playContext(t.album.uri, t.uri) : api.playTracks([t.uri], t.uri));
 }
 
-export function trackMenu(t: Track): MenuItem[] {
+/** What the song menu needs to know about a song. */
+export type MenuSong = Pick<Track, "uri" | "artists" | "album" | "is_local">;
+
+/** The song in the player bar, for its menu; null when nothing is playing. */
+export function nowPlayingSong(s: PlayerState): MenuSong | null {
+  if (!s.trackUri) return null;
+  return {
+    uri: s.trackUri,
+    artists: s.artists.map((a) => ({ id: null, name: a.name, uri: a.uri || null })),
+    album: s.albumUri ? { id: null, name: s.album ?? "", uri: s.albumUri, images: [] } : null,
+    is_local: s.trackUri.startsWith("spotify:local:"),
+  };
+}
+
+/** Right-click on a song, wherever it is shown. */
+export function openSongMenu(e: MouseEvent, t: MenuSong | null): void {
+  if (!t) return;
+  e.preventDefault();
+  e.stopPropagation();
+  showSongMenu(e, t);
+}
+
+/** A song's "…" button: the same menu, below the button. */
+export function openSongMenuAt(el: HTMLElement, t: MenuSong): void {
+  const b = el.getBoundingClientRect();
+  showSongMenu({ clientX: b.left, clientY: b.bottom }, t);
+}
+
+/** Most places don't know yet whether the song is liked: ask, and the open menu follows the answer. */
+function showSongMenu(at: { clientX: number; clientY: number }, t: MenuSong): void {
+  if (!t.is_local) likes.ensure([t.uri]);
+  menu.open(at, () => trackMenu(t));
+}
+
+export function trackMenu(t: MenuSong): MenuItem[] {
   const artists = t.artists.filter((a) => a.uri);
   const liked = likes.has(t.uri);
   const items: MenuItem[] = [{ label: "Add to queue", action: () => addToQueue(t.uri), disabled: t.is_local }];

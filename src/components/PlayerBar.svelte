@@ -9,7 +9,7 @@
   import { formatDuration } from "../lib/format";
   import { notify } from "../lib/notify.svelte";
   import { ui } from "../lib/ui.svelte";
-  import { addOrSave, goToUri } from "../lib/actions";
+  import { addOrSave, goToUri, nowPlayingSong, openSongMenu } from "../lib/actions";
   import { router } from "../lib/router.svelte";
   import { likes } from "../lib/likes.svelte";
   import Cover from "./Cover.svelte";
@@ -78,7 +78,7 @@
 
 <footer data-region="player-bar">
   <div class="line" aria-hidden="true" style:width="{linePct}%"></div>
-  <div class="now" data-region="player-widget">
+  <div class="now" data-region="player-widget" role="presentation" oncontextmenu={(e) => openSongMenu(e, nowPlayingSong(s))}>
     {#if s.trackUri}
       <button class="cover" class:on={ui.rightOpen && ui.rightTab === "playing"} aria-label="Now playing view"
         onclick={() => ui.togglePanel("playing")}>
