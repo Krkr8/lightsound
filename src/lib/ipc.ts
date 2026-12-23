@@ -181,6 +181,8 @@ export const api = {
   topArtists: () => invoke<Artist[]>("top_artists"),
   topTracks: () => invoke<Track[]>("top_tracks"),
   queue: (opts?: { automatic?: boolean }) => invoke<Queue>("queue", { automatic: opts?.automatic ?? false }),
+  /** Puts the upcoming songs in random order. */
+  shuffleQueue: () => invoke<void>("shuffle_queue"),
   addToQueue: (uri: string) => invoke<void>("add_to_queue", { uri }),
   devices: () => invoke<Device[]>("devices"),
   transferPlayback: (deviceId: string, play: boolean) => invoke<void>("transfer_playback", { deviceId, play }),

@@ -7,6 +7,7 @@
   import { imageFor, joinArtists, releaseYear } from "../lib/format";
   import { playInAlbum, run } from "../lib/actions";
   import { router } from "../lib/router.svelte";
+  import { likes } from "../lib/likes.svelte";
   import { notify } from "../lib/notify.svelte";
   import Cover from "../components/Cover.svelte";
   import Card from "../components/Card.svelte";
@@ -107,6 +108,11 @@
   const artists = $derived(results?.artists?.items ?? []);
   const albums = $derived(results?.albums?.items ?? []);
   const playlists = $derived(results?.playlists?.items ?? []);
+  // The hearts in the "All" list; the Songs table asks for its own.
+  $effect(() => {
+    const uris = tracks.filter((t) => !t.is_local).map((t) => t.uri);
+    untrack(() => likes.ensure(uris));
+  });
   const empty = $derived(results !== null && !tracks.length && !artists.length && !albums.length && !playlists.length);
   const top = $derived(results ? pickTopResult(results, shownQ) : null);
   const hasMore = (type: SearchType) => {
@@ -156,7 +162,7 @@
               </ResultRow>
             {:else}
               {@const t = top.track}
-              <ResultRow big region="search-top" image={imageFor(t.album?.images, 72)} title={t.name}
+              <ResultRow big track={t} region="search-top" image={imageFor(t.album?.images, 72)} title={t.name}
                 onclick={() => t.album?.id && router.go({ name: "album", id: t.album.id })} onplay={() => playInAlbum(t)}>
                 {#snippet subtitle()}Song • <ArtistLinks artists={t.artists} />{/snippet}
               </ResultRow>
@@ -178,7 +184,7 @@
           <div class="rows" role="grid" aria-label="Search results">
             {#each tracks as t, i (t.uri)}
               <ResultRow region={i === 0 ? "search-row" : undefined} image={imageFor(t.album?.images, 48)} title={t.name}
-                pill="Song" uri={t.uri} onclick={() => playInAlbum(t)} onplay={() => playInAlbum(t)}>
+                pill="Song" track={t} onclick={() => playInAlbum(t)} onplay={() => playInAlbum(t)}>
                 {#snippet subtitle()}Song • <ArtistLinks artists={t.artists} />{/snippet}
               </ResultRow>
             {/each}

@@ -84,6 +84,8 @@ export interface CurrentPlayback {
   shuffle_state: boolean;
   repeat_state: string;
   item: unknown;
+  /** What it plays from: an album, playlist, artist or Liked Songs; null for a plain list of songs. */
+  context: string | null;
 }
 export type RepeatMode = "off" | "context" | "track";
 export interface PlayerState {
@@ -247,6 +249,7 @@ export const currentPlayback = (v: unknown): CurrentPlayback => {
     shuffle_state: bool(o.shuffle_state),
     repeat_state: str(o.repeat_state),
     item: o.item ?? null,
+    context: optStr(obj(o.context).uri),
   };
 };
 

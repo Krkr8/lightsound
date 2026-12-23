@@ -5,7 +5,7 @@
   import { home } from "../lib/home.svelte";
   import { recentAlbums } from "../lib/collections";
   import { imageFor, joinArtists } from "../lib/format";
-  import { playInAlbum, run } from "../lib/actions";
+  import { openSongMenu, playInAlbum, run } from "../lib/actions";
   import { overlayScroll } from "../lib/scrollbar";
   import Card from "../components/Card.svelte";
   import CardGrid from "../components/CardGrid.svelte";
@@ -32,7 +32,8 @@
     {:else}
       {#each home.topTracks as t (t.uri)}
         <Card title={t.name} subtitle={joinArtists(t.artists)} image={imageFor(t.album?.images, 200)}
-          onclick={() => t.album?.id ? router.go({ name: "album", id: t.album.id }) : playInAlbum(t)} onplay={() => playInAlbum(t)} />
+          onclick={() => t.album?.id ? router.go({ name: "album", id: t.album.id }) : playInAlbum(t)} onplay={() => playInAlbum(t)}
+          oncontextmenu={(e) => openSongMenu(e, t)} />
       {/each}
     {/if}
   </CardGrid>

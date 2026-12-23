@@ -9,7 +9,7 @@
   import { notify } from "../../lib/notify.svelte";
   import { ui } from "../../lib/ui.svelte";
   import { router } from "../../lib/router.svelte";
-  import { addOrSave, goToUri } from "../../lib/actions";
+  import { addOrSave, goToUri, nowPlayingSong, openSongMenu } from "../../lib/actions";
   import { bestImage, formatCount } from "../../lib/format";
   import { overlayScroll } from "../../lib/scrollbar";
   import Cover from "../Cover.svelte";
@@ -66,10 +66,11 @@
 <PanelHeader title={s.album ?? "Now playing"} titleRegion="npv-header-title:text" hoverClose />
 <div class="body" use:overlayScroll>
   {#if s.trackUri}
-    <button class="cover" aria-label="Go to album" disabled={!s.albumUri} onclick={() => goToUri(s.albumUri)}>
+    <button class="cover" aria-label="Go to album" disabled={!s.albumUri} onclick={() => goToUri(s.albumUri)}
+      oncontextmenu={(e) => openSongMenu(e, nowPlayingSong(s))}>
       <Cover src={s.coverUrl} size={388} radius={0} region="npv-cover" />
     </button>
-    <div class="info">
+    <div class="info" role="presentation" oncontextmenu={(e) => openSongMenu(e, nowPlayingSong(s))}>
       <div class="text">
         <div class="title" data-region="npv-title:text">
           {#if s.albumUri}<button class="link" onclick={() => goToUri(s.albumUri)}>{s.title}</button>{:else}<span>{s.title}</span>{/if}

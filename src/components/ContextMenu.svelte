@@ -8,6 +8,7 @@
   // Place the menu at the pointer, flipped/clamped so it never leaves the window.
   $effect(() => {
     const m = menu.current;
+    void menu.items; // a label that changes while open can change the size
     if (!m) return;
     pos = { left: m.x, top: m.y };
     tick().then(() => {
@@ -17,7 +18,7 @@
       const left = Math.max(8, Math.min(m.x, innerWidth - w - 8));
       const top = m.y + h > innerHeight - 8 ? Math.max(8, m.y - h) : m.y;
       pos = { left, top };
-      el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+      if (!el.contains(document.activeElement)) el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     });
   });
 
@@ -52,7 +53,7 @@
 
 {#if menu.current}
   <div class="menu" role="menu" tabindex="-1" bind:this={el} style:left="{pos.left}px" style:top="{pos.top}px" oncontextmenu={(e) => e.preventDefault()}>
-    {#each menu.current.items as item, i (i)}
+    {#each menu.items as item, i (i)}
       {#if item.divider && i > 0}<div class="divider" role="separator"></div>{/if}
       <button role="menuitem" disabled={item.disabled} onclick={() => { menu.close(); item.action(); }}>{item.label}</button>
     {/each}

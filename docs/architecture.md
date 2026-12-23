@@ -43,6 +43,7 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `electron/tokens.ts` | Token store, encrypted with the desktop keyring. |
 | `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
+| `core/shuffleQueue.ts` | "Shuffle queue": the queue can't be reordered, so the upcoming songs are started again as one shuffled list. |
 | `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists, total plays, monthly listeners. |
 | `core/recent.ts` | Short-lived memory of albums, artists and similar results. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |

@@ -8,11 +8,16 @@ export interface MenuItem {
 
 /** The one context menu that can be open at a time (rendered by ContextMenu.svelte in App). */
 class MenuStore {
-  current = $state<{ x: number; y: number; items: MenuItem[]; opener?: HTMLElement } | null>(null);
+  current = $state<{ x: number; y: number; source: MenuItem[] | (() => MenuItem[]); opener?: HTMLElement } | null>(null);
 
-  /** `opener` (a menu button) gets focus back when the menu is dismissed with Escape. */
-  open(at: { clientX: number; clientY: number }, items: MenuItem[], opener?: HTMLElement): void {
-    this.current = { x: at.clientX, y: at.clientY, items, opener };
+  get items(): MenuItem[] {
+    const source = this.current?.source ?? [];
+    return typeof source === "function" ? source() : source;
+  }
+
+  /** `items` as a function keeps an open menu up to date. `opener` (a menu button) gets focus back when the menu is dismissed with Escape. */
+  open(at: { clientX: number; clientY: number }, items: MenuItem[] | (() => MenuItem[]), opener?: HTMLElement): void {
+    this.current = { x: at.clientX, y: at.clientY, source: items, opener };
   }
   close(): void {
     this.current = null;
