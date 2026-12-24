@@ -1,5 +1,12 @@
 import { SvelteMap } from "svelte/reactivity";
 import { api } from "./ipc";
+import { saved } from "./saved";
+
+const SONG = "spotify:track:";
+/** Hearts kept for the next start, the ones learned last. */
+const HEARTS = 4000;
+const KEEP_AFTER_MS = 2000;
+interface KeptHearts { mark: string; songs: [uri: string, saved: boolean][] }
 
 /**
  * Which URIs (songs, albums, artists, playlists) are in the user's library.
@@ -11,6 +18,32 @@ export class LikesStore {
   #queued = new Set<string>();
   #inFlight = new Set<string>();
   #scheduled = false;
+  /** Liked Songs' mark (saved.ts) that the hearts known here belong to; null once that is unsure. */
+  #mark: string | null = null;
+  #keeping: ReturnType<typeof setTimeout> | undefined;
+
+  /** Liked Songs is as `mark` says. If it was the same when hearts were last kept, those still hold. */
+  async trust(mark: string): Promise<void> {
+    if (this.#mark !== null || [...this.#saved.keys()].some((u) => u.startsWith(SONG))) {
+      if (this.#mark !== mark) this.#mark = null;
+      return;
+    }
+    this.#mark = mark;
+    const old = (await saved.get<KeptHearts>("hearts"))?.value;
+    if (old?.mark === mark) for (const [u, s] of old.songs) if (!this.#saved.has(u)) this.#saved.set(u, s);
+  }
+  /** Something was liked or removed here: the mark is another one now. */
+  distrust(): void {
+    this.#mark = null;
+  }
+  #keep(): void {
+    if (this.#mark === null) return;
+    clearTimeout(this.#keeping);
+    this.#keeping = setTimeout(() => {
+      const songs = [...this.#saved].filter(([u]) => u.startsWith(SONG)).slice(-HEARTS);
+      if (this.#mark !== null) void saved.put("hearts", { mark: this.#mark, songs } satisfies KeptHearts);
+    }, KEEP_AFTER_MS);
+  }
 
   known(uri: string): boolean {
     return this.#saved.has(uri);
@@ -19,8 +52,13 @@ export class LikesStore {
     return this.#saved.get(uri) === true;
   }
 
-  mark(uris: string[], saved: boolean): void {
-    for (const u of uris) this.#saved.set(u, saved);
+  mark(uris: string[], isSaved: boolean): void {
+    for (const u of uris) this.#saved.set(u, isSaved);
+    this.#keep();
+  }
+  /** These may have changed elsewhere: ask again when they are shown. */
+  forget(uris: string[]): void {
+    for (const u of uris) this.#saved.delete(u);
   }
 
   ensure(uris: string[]): void {
@@ -41,7 +79,10 @@ export class LikesStore {
     uris.forEach((u) => this.#inFlight.add(u));
     api
       .libraryContains(uris, { automatic: true })
-      .then((flags) => uris.forEach((u, i) => { if (!this.#saved.has(u)) this.#saved.set(u, flags[i] === true); }))
+      .then((flags) => {
+        uris.forEach((u, i) => { if (!this.#saved.has(u)) this.#saved.set(u, flags[i] === true); });
+        this.#keep();
+      })
       .catch(() => {})
       .finally(() => uris.forEach((u) => this.#inFlight.delete(u)));
   }

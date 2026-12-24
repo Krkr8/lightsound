@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { Play } from "@lucide/svelte";
   import type { Track } from "../../lib/ipc";
   import { openSongMenu, playInAlbum } from "../../lib/actions";
@@ -7,7 +8,7 @@
   import ArtistLinks from "../ArtistLinks.svelte";
 
   /** 64 px queue row: 48 px cover (play on hover), title, artists. */
-  let { track: t, current = false, region }: { track: Track; current?: boolean; region?: string } = $props();
+  let { track: t, current = false, region, grip }: { track: Track; current?: boolean; region?: string; grip?: Snippet } = $props();
   const r = (s: string) => (region ? `${region}${s}` : undefined);
 </script>
 
@@ -20,6 +21,7 @@
     <span class="name ellipsis" data-region={r("-title:text")}>{t.name}</span>
     <span class="artists ellipsis" data-region={r("-subtitle:text")}><ArtistLinks artists={t.artists} /></span>
   </span>
+  {@render grip?.()}
 </li>
 
 <style>

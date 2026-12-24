@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type Artist } from "../../lib/ipc";
+  import { catalogue } from "../../lib/catalogue";
   import { player } from "../../lib/player.svelte";
   import { queue } from "../../lib/queue.svelte";
   import { likes } from "../../lib/likes.svelte";
@@ -35,7 +36,7 @@
   $effect(() => {
     const id = artistId;
     listeners = null;
-    if (id) api.artistListeners(id).then((n) => { if (artistId === id) listeners = n; }, () => {});
+    if (id) catalogue.listeners(id).then((n) => { if (artistId === id) listeners = n; }, () => {});
   });
 
   const next = $derived(queue.data?.queue[0] ?? null);
@@ -48,7 +49,7 @@
     untrack(() => {
       if (!id) { artist = null; return; }
       if (cache.has(id)) { artist = cache.get(id)!; return; }
-      api.artist(id).then((a) => { cache.set(id, a); if (artistId === id) { artist = a; likes.ensure([a.uri]); } }, () => {});
+      catalogue.artist(id).then((a) => { cache.set(id, a); if (artistId === id) { artist = a; likes.ensure([a.uri]); } }, () => {});
     });
   });
   const following = $derived(artist ? likes.has(artist.uri) : false);

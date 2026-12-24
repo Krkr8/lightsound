@@ -1,6 +1,7 @@
 /**
- * "Shuffle queue". Spotify lets apps neither reorder nor clear the queue, so the upcoming songs are
- * started again as one list: the song that is playing (from where it is), then the rest in random order.
+ * Changing the order of the queue without Connect's own command (core/connect.ts), which needs the
+ * optional metadata sign-in. The Web API can neither reorder nor clear the queue, so the upcoming songs are
+ * started again as one list: the song that is playing (from where it is), then the rest in the new order. That skips for a moment.
  * Songs added with "Add to queue" survive that and play first, in the order they were added.
  */
 import type { Paging, Track } from "./models";
@@ -53,6 +54,11 @@ export function mix(current: string, queued: Track[], more: string[], random: Ra
   const extra = [...new Set(more)].filter((u) => isSong(u) && u !== current && !next.has(u));
   const room = Math.max(0, MAX_LIST - 1 - next.size);
   return [current, ...shuffled([...next, ...shuffled(extra, random).slice(0, room)], random)];
+}
+
+/** `current`, the queued songs as they are given, then as many of `more` as fit, each once. */
+export function listInOrder(current: string, queued: string[], more: string[]): string[] {
+  return [...new Set([current, ...queued.filter(isSong), ...more.filter(isSong)])].slice(0, MAX_LIST);
 }
 
 /** Songs of a paged list for two requests at most: the first page and a random other one. */

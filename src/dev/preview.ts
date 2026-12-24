@@ -3,13 +3,18 @@
 // Query flags: ?onboarding (first-run screens), ?offline (calls that need the optional artist and
 // playlist details sign-in fail, as before it's done), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency),
 // ?engine=starting|error (player engine not ready), ?reconnect (library token predates the player),
-// ?noUpdate (already on the latest version), ?updateFails (the install step fails).
+// ?saved=1 (keeps answers between reloads like the app; another number changes the playlists), ?moveFails (songs in the queue can't be moved), ?noUpdate (already on the latest version), ?updateFails (the install step fails).
 import { installMockTransport } from "../lib/transport";
 import type {
   Album, EngineStatus, Settings, AlbumSummary, Artist, Device, Paging, PlayerState, PlayHistory, PlaylistSummary, SavedAlbum, SavedTrack, SearchType, Track,
 } from "../lib/ipc";
 
+import { saved as store } from "../lib/saved";
+
 const params = new URLSearchParams(location.search);
+if (!params.has("saved")) store.off();
+/** Every command the interface sent, for looking at from the console. */
+const calls: string[] = ((window as unknown as { previewCalls: string[] }).previewCalls = []);
 const onboarding = params.has("onboarding");
 const offline = params.has("offline");
 const emptyAccount = params.has("empty");
@@ -115,18 +120,20 @@ const playlists: PlaylistSummary[] = emptyAccount ? [] : playlistNames.map((name
 const playlistTracks = (i: number) => Array.from({ length: 14 + i * 3 }, (_, n) => allTracks[(i * 11 + n * 3) % allTracks.length]);
 
 const day = 86_400_000;
+// With ?saved the data must be the same after a reload.
+const clock = params.has("saved") ? Math.floor(Date.now() / day) * day : Date.now();
 const likedPool = allTracks.filter((_, i) => i % 3 !== 1);
 // `?liked=3000` makes Liked Songs that long, for checking long lists (scrolling, numbering, loading more).
 const likedCount = Math.max(0, Math.floor(Number(params.get("liked")))) || likedPool.length + 45;
 const liked: SavedTrack[] = emptyAccount ? [] : Array.from({ length: likedCount }, (_, i) => ({
-  added_at: new Date(Date.now() - i * day * 0.6 - 3_600_000).toISOString(), track: likedPool[i % likedPool.length],
+  added_at: new Date(clock - i * day * 0.6 - 3_600_000).toISOString(), track: likedPool[i % likedPool.length],
 }));
 // Liked list repeats songs past the catalog size; give the repeats their own URIs so the list is realistic.
 liked.forEach((s, i) => {
   const round = Math.floor(i / likedPool.length);
   if (round > 0) s.track = { ...s.track, id: `${s.track.id}${"x".repeat(round)}`, uri: `${s.track.uri}${"x".repeat(round)}` };
 });
-const savedAlbums: SavedAlbum[] = emptyAccount ? [] : [0, 6, 3, 10, 7].map((i, n) => ({ added_at: new Date(Date.now() - n * 9 * day).toISOString(), album: summary(albums[i]) }));
+const savedAlbums: SavedAlbum[] = emptyAccount ? [] : [0, 6, 3, 10, 7].map((i, n) => ({ added_at: new Date(clock - n * 9 * day).toISOString(), album: summary(albums[i]) }));
 const followed = emptyAccount ? [] : [artists[0], artists[3], artists[1], artists[6]];
 const saved = new Set<string>([...liked.map((s) => s.track.uri), ...savedAlbums.map((s) => s.album.uri), ...followed.map((a) => a.uri)]);
 
@@ -221,7 +228,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "playlist": {
       const i = playlists.findIndex((p) => p.id === id);
       const p = playlists[Math.max(0, i)];
-      return { ...p, items: p.items ? { ...page(playlistTracks(i), 0, 100) } : null };
+      return { ...p, snapshot_id: `s${params.get("saved")}`, items: p.items ? { ...page(playlistTracks(i), 0, 100) } : null };
     }
     case "playlist_tracks": {
       const i = Math.max(0, playlists.findIndex((p) => p.id === id));
@@ -239,9 +246,8 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
         playlists: types.includes("playlist") ? page(playlists.filter((p) => has(p.name, q) || has(p.description ?? "", q)), offset, 10) : null,
       };
     }
-    case "saved_tracks": return page(liked.filter((s) => saved.has(s.track.uri)), offset, 50);
-    case "saved_total": return liked.filter((s) => saved.has(s.track.uri)).length;
-    case "saved_albums": return page(savedAlbums.filter((s) => saved.has(s.album.uri)), offset, 50);
+    case "saved_tracks": return page(liked.filter((s) => saved.has(s.track.uri)), offset, (args.limit as number) ?? 50);
+    case "saved_albums": return page(savedAlbums.filter((s) => saved.has(s.album.uri)), offset, (args.limit as number) ?? 50);
     case "followed_artists": return { items: followed, total: followed.length, next_after: null };
     case "album": return albums.find((a) => a.id === id) ?? albums[0];
     case "album_tracks": return page((albums.find((a) => a.id === id) ?? albums[0]).tracks!.items, offset, 50);
@@ -262,14 +268,22 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       if (offline) throw "Playback is not connected yet.";
       return 46_769_492 - Number(id.slice(2)) * 5_381_207;
     case "recently_played": return emptyAccount ? [] : [0, 6, 6, 10, 3, 0, 7, 11, 5, 9, 1].map((ai, n): PlayHistory => ({
-      track: albums[ai].tracks!.items[n % albums[ai].tracks!.items.length], played_at: new Date(Date.now() - n * 3_600_000).toISOString(),
-    }));
+      track: albums[ai].tracks!.items[n % albums[ai].tracks!.items.length], played_at: new Date(clock - n * 3_600_000).toISOString(),
+    })).filter((h) => !args.after || Date.parse(h.played_at) > Number(args.after));
     case "top_artists": return emptyAccount ? [] : [0, 3, 6, 1, 4, 7, 5].map((i) => artists[i]);
     case "top_tracks": return emptyAccount ? [] : [0, 13, 40, 22, 5, 61, 30, 70, 2, 51].map((i) => allTracks[i]);
     case "queue": return { currently_playing: trackByUri.get(state.trackUri ?? "") ?? null, queue: upNext() };
     case "add_to_queue": { const t = trackByUri.get(args.uri as string); if (t) userQueue.push(t); return null; }
     case "shuffle_queue": {
       const next = upNext().map((t) => ({ t, k: Math.random() })).sort((a, b) => a.k - b.k).map((x) => x.t);
+      userQueue.length = 0;
+      context = [trackByUri.get(state.trackUri ?? "")!, ...next];
+      return next;
+    }
+    case "move_in_queue": {
+      const next = upNext();
+      if (params.has("moveFails") || next.some((t, i) => t.uri !== (args.shown as string[])[i])) throw "The queue just changed. Try again.";
+      for (const [from, to] of args.moves as [number, number][]) next.splice(to, 0, ...next.splice(from, 1));
       userQueue.length = 0;
       context = [trackByUri.get(state.trackUri ?? "")!, ...next];
       return null;
@@ -320,7 +334,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
   }
 }
 
-const { emit } = installMockTransport((cmd, args) => handle(cmd, args as Args));
+const { emit } = installMockTransport((cmd, args) => { calls.push(cmd); return handle(cmd, args as Args); });
 
 await import("../main");
 

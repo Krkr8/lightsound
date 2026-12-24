@@ -1,7 +1,22 @@
 import { api, type Artist, type PlayHistory, type Track } from "./ipc";
+import { DAY, HOUR, kept, saved } from "./saved";
 
-/** The play history is asked for again after this long; the top lists change too slowly to matter. */
+/** The play history is asked for again after this long. */
 export const HISTORY_FRESH_MS = 5 * 60_000;
+/** Songs Spotify tells at most, and so the ones kept. */
+const HISTORY = 50;
+/** The top lists cover the last four weeks. */
+const TOP_FRESH_MS = 12 * HOUR;
+
+/** `full`: when all of it was last read. Songs a phone played offline can turn up late, further down. */
+interface KeptHistory { full: number; plays: PlayHistory[] }
+
+/** The plays since the newest known one, in front of the known ones; null if there may be a gap between. */
+export function addPlays(known: PlayHistory[], since: PlayHistory[]): PlayHistory[] | null {
+  if (since.length >= HISTORY) return null;
+  const seen = new Set(since.map((h) => h.played_at));
+  return [...since, ...known.filter((h) => !seen.has(h.played_at))].slice(0, HISTORY);
+}
 
 /** Home shelves' data, shared with their "Show all" pages, the queue's history tab and the library's order. */
 export class HomeStore {
@@ -9,6 +24,7 @@ export class HomeStore {
   topArtists = $state.raw<Artist[]>([]);
   topTracks = $state.raw<Track[]>([]);
   #recent: { at: number; value: Promise<PlayHistory[]> } | null = null;
+  #known: KeptHistory | null = null;
   /** Loaded or on its way. */
   #artists = false;
   #tracks = false;
@@ -19,21 +35,39 @@ export class HomeStore {
     this.recentlyPlayed().catch(() => {});
     if (!this.#artists) {
       this.#artists = true;
-      api.topArtists().then((a) => { this.topArtists = a; }, () => { this.#artists = false; });
+      kept("top artists", TOP_FRESH_MS, () => api.topArtists()).then((a) => { this.topArtists = a; }, () => { this.#artists = false; });
     }
     if (!this.#tracks) {
       this.#tracks = true;
-      api.topTracks().then((t) => { this.topTracks = t; }, () => { this.#tracks = false; });
+      kept("top songs", TOP_FRESH_MS, () => api.topTracks()).then((t) => { this.topTracks = t; }, () => { this.#tracks = false; });
     }
   }
 
   /** The last songs played; callers within a few minutes share one request. */
   recentlyPlayed(): Promise<PlayHistory[]> {
     if (this.#recent && Date.now() - this.#recent.at < HISTORY_FRESH_MS) return this.#recent.value;
-    const mine = { at: Date.now(), value: api.recentlyPlayed() };
+    const mine = { at: Date.now(), value: this.#read() };
     this.#recent = mine;
-    mine.value.then((h) => { this.history = h; }, () => { if (this.#recent === mine) this.#recent = null; });
+    mine.value.catch(() => { if (this.#recent === mine) this.#recent = null; });
     return mine.value;
+  }
+
+  async #read(): Promise<PlayHistory[]> {
+    const era = saved.begin();
+    this.#known ??= (await saved.get<KeptHistory>("history"))?.value ?? null;
+    const known = this.#known;
+    if (known && !this.history.length) this.history = known.plays;
+    const newest = Date.parse(known?.plays[0]?.played_at ?? "");
+    let plays: PlayHistory[] | null = null;
+    if (known && newest && Date.now() - known.full < DAY) plays = addPlays(known.plays, await api.recentlyPlayed(newest));
+    const full = plays ? known!.full : Date.now();
+    plays ??= await api.recentlyPlayed();
+    if (!known || full !== known.full || plays[0]?.played_at !== known.plays[0]?.played_at) {
+      this.#known = { full, plays };
+      void saved.put("history", this.#known, era);
+      this.history = plays;
+    }
+    return plays;
   }
 }
 

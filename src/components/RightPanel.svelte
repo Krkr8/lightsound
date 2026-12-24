@@ -8,11 +8,19 @@
   import QueueView from "./panel/QueueView.svelte";
   import DevicesView from "./panel/DevicesView.svelte";
 
-  // Refresh the queue whenever the song on screen changes. Re-run only on the track URI.
+  // The queue follows the song on screen. Re-run only on the track URI.
   const trackUri = $derived(player.shown.trackUri);
   $effect(() => {
     const uri = trackUri;
-    untrack(() => { if (uri) { queue.refresh(); likes.ensure([uri]); } });
+    untrack(() => { if (uri) { queue.show(uri); likes.ensure([uri]); } });
+  });
+  // Both change what comes next.
+  const order = $derived(`${player.state.shuffle} ${player.state.repeat}`);
+  let last = untrack(() => order);
+  $effect(() => {
+    if (order === last) return;
+    last = order;
+    untrack(() => { if (queue.data) queue.changed(); });
   });
 </script>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Ellipsis } from "@lucide/svelte";
+  import { catalogue } from "../lib/catalogue";
   import { api, type AlbumSummary, type Artist, type Paging, type Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
@@ -58,14 +59,14 @@
     showAllTop = false;
     discography = { album: null, single: null, compilation: null };
     loadingMore = false;
-    api.artist(current).then(
+    catalogue.artist(current).then(
       (a) => { if (mine()) { artist = a; likes.ensure([a.uri]); } },
       (e) => { if (mine()) error = String(e).replace(/^Error: /, ""); },
     );
-    api.artistListeners(current).then((n) => { if (mine()) listeners = n; }, () => {});
+    catalogue.listeners(current).then((n) => { if (mine()) listeners = n; }, () => {});
     loadTop(current, gen);
     for (const g of GROUPS) {
-      api.artistAlbums(current, g.value, 0).then(
+      catalogue.releases(current, g.value).then(
         (p) => {
           if (!mine()) return;
           discography = { ...discography, [g.value]: p };
@@ -84,7 +85,7 @@
     top = null;
     topProblem = null;
     // Popular songs come from the metadata service, which needs the optional details sign-in; that case is not an error.
-    api.artistTopTracks(current).then(
+    catalogue.topTracks(current).then(
       (t) => { if (gen === generation) top = t; },
       (e) => { if (gen === generation) topProblem = String(e).includes(NOT_CONNECTED) ? "offline" : String(e).replace(/^Error: /, ""); },
     );

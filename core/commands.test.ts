@@ -4,6 +4,7 @@ import { dispatch } from "./bridge";
 import { registry, type Ctx } from "./commands";
 import { Budget } from "./budget";
 import { ApiError, WebApi } from "./webapi";
+import { ConnectError } from "./connect";
 import type { PlayerState } from "./models";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 import type { Token } from "./types";
@@ -18,6 +19,8 @@ function fake(
     playing?: boolean;
     tokens?: Partial<Record<string, Token>>;
     api?: Record<string, (...a: unknown[]) => unknown>;
+    /** The queue as Connect tells it. */
+    connect?: () => { uri: string }[];
   } = {},
 ) {
   const events: [string, unknown][] = [];
@@ -54,10 +57,12 @@ function fake(
       artistTopTracks: vi.fn(async () => [metaTrack]),
       playlistTracks: vi.fn(async (_id: string, offset: number, limit: number) => ({ items: [metaTrack], total: 1, offset, limit, next: null })),
       hasPlaylist: vi.fn(() => false),
+      songs: vi.fn(async (uris: string[]) => uris.map((uri) => ({ uri }))),
       trackPlays: vi.fn(async (uris: string[]) => uris.map(() => 7)),
       monthlyListeners: vi.fn(async () => 46),
       forget: vi.fn(),
     },
+    connect: { reorder: vi.fn(async (change: (n: { uri: string }[]) => { uri: string }[]) => change(over.connect?.() ?? []).map((t) => t.uri)), close: vi.fn() },
     poke: vi.fn(),
     sending: vi.fn((_newSong?: boolean): (() => void) => () => ctx.poke()),
     burst: vi.fn(),
@@ -260,6 +265,56 @@ describe("Web API only commands aim at the SDK device", () => {
     ]);
     expect(events).toEqual([]);
   });
+  describe("with Connect", () => {
+    const next = (n: number) => Array.from({ length: n }, (_, i) => ({ uri: `spotify:track:${i}` }));
+    const uris = (l: { uri: string }[]) => l.map((t) => t.uri);
+    const start = (connect: () => { uri: string }[]) => fake({ tokens: { metadata: goodToken }, connect });
+
+    it("shuffles without a Web API call or touching the playing song, and returns the first songs", async () => {
+      const { ctx, calls } = start(() => next(80));
+      const got = (await run(ctx, "shuffle_queue")) as { uri: string }[];
+      expect(calls).toEqual([]);
+      expect(got).toHaveLength(20);
+      expect(uris(got)).not.toEqual(uris(next(20)));
+    });
+    it("moves songs without a Web API call", async () => {
+      const { ctx, calls } = start(() => next(5));
+      await run(ctx, "move_in_queue", { shown: uris(next(5)), moves: [[0, 3]] });
+      expect(calls).toEqual([]);
+      expect(await (ctx.connect.reorder as ReturnType<typeof vi.fn>).mock.results[0].value).toEqual([1, 2, 3, 0, 4].map((i) => `spotify:track:${i}`));
+    });
+    it("says so when the queue moved on, or there is nothing to shuffle", async () => {
+      await expect(run(start(() => next(5).slice(1)).ctx, "move_in_queue", { shown: uris(next(5)), moves: [[0, 3]] })).rejects.toBe("The queue just changed. Try again.");
+      await expect(run(start(() => next(1)).ctx, "shuffle_queue")).rejects.toBe("There is nothing to shuffle.");
+    });
+    it("refuses moves that make no sense", async () => {
+      for (const moves of [[], [[0]], [[0, 9]], [[-1, 0]], [[0.5, 1]], "x", null])
+        await expect(run(start(() => next(5)).ctx, "move_in_queue", { shown: uris(next(5)), moves })).rejects.toBe("Invalid moves.");
+    });
+    it("falls back to starting the songs again when Connect fails", async () => {
+      const queue = next(6).slice(1).map((t) => ({ ...t, is_local: false }));
+      const { ctx, calls } = fake({ tokens: { metadata: goodToken }, connect: () => { throw new ConnectError("no"); }, api: { queue: () => ({ currently_playing: { uri: "spotify:track:0" }, queue }) } });
+      await run(ctx, "move_in_queue", { shown: uris(queue), moves: [[4, 0]] });
+      expect(calls.find((c) => c[0] === "playOn")![2]).toMatchObject({ uris: [0, 5, 1, 2, 3, 4].map((i) => `spotify:track:${i}`) });
+    });
+  });
+  describe("move_in_queue without the metadata sign-in", () => {
+    const song = (i: number) => ({ uri: `spotify:track:${i}`, is_local: false, is_playable: true });
+    const start = () => fake({ api: { queue: () => ({ currently_playing: song(0), queue: [song(9), song(1), song(2), song(3)] }) } });
+    const shown = [9, 1, 2, 3].map((i) => `spotify:track:${i}`);
+    it("starts the songs again in the new order, without the ones added by hand", async () => {
+      const { ctx, calls } = start();
+      await run(ctx, "add_to_queue", { uri: "spotify:track:9" });
+      await run(ctx, "move_in_queue", { shown, moves: [[3, 1]] });
+      expect(calls.find((c) => c[0] === "playOn")![2]).toMatchObject({ uris: [0, 3, 1, 2].map((i) => `spotify:track:${i}`) });
+    });
+    it("says what is needed to move those", async () => {
+      const { ctx, calls } = start();
+      await run(ctx, "add_to_queue", { uri: "spotify:track:9" });
+      await expect(run(ctx, "move_in_queue", { shown, moves: [[0, 2]] })).rejects.toMatch(/Settings/);
+      expect(calls.map((c) => c[0])).not.toContain("playOn");
+    });
+  });
   describe("shuffle_queue", () => {
     const song = (i: number) => ({ uri: `spotify:track:${i}`, is_local: false, is_playable: true });
     const songs = (a: number, b: number) => Array.from({ length: b - a }, (_, i) => song(a + i));
@@ -338,7 +393,7 @@ describe("Web API only commands aim at the SDK device", () => {
     });
     it("changes nothing when the song changed meanwhile", async () => {
       const f = start(songs(1, 9), null, { queue: () => { f.ctx.runtime.lastState = { ...f.ctx.runtime.lastState!, trackUri: "spotify:track:1" }; return { currently_playing: song(0), queue: songs(1, 9) }; } });
-      await expect(run(f.ctx, "shuffle_queue")).rejects.toBe("The song just changed. Try again.");
+      await expect(run(f.ctx, "shuffle_queue")).rejects.toBe("The queue just changed. Try again.");
       expect(f.calls.map((c) => c[0])).not.toContain("playOn");
     });
     it("says so when there is nothing to shuffle", async () => {

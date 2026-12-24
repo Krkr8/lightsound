@@ -7,6 +7,7 @@ import { METADATA_CLIENT_ID, NotSignedInError, needsRefresh } from "../../core/a
 import { Budget } from "../../core/budget";
 import { LyricsClient } from "../../core/lyrics";
 import { MetadataClient } from "../../core/metadata/client";
+import { ConnectClient } from "../../core/connect";
 import { OAuthError, type OAuthCode } from "../../core/oauth";
 import { Poller } from "../../core/poller";
 import { SettingsStore } from "../../core/settings";
@@ -196,6 +197,7 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
     runtime,
     lyrics: new LyricsClient({ version, fetch: d.fetch }),
     meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force), fetch: d.fetch }),
+    connect: new ConnectClient({ token: (force) => auth.accessToken("metadata", force), fetch: d.fetch }),
     poke: () => poller.poke(),
     sending: (newSong) => poller.sending(newSong),
     burst: () => poller.burst(),

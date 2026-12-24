@@ -7,6 +7,7 @@ import { dispatch, toEnvelope } from "../core/bridge";
 import { allowPermission, startupFailureMessage } from "./security";
 import { LyricsClient } from "../core/lyrics";
 import { MetadataClient } from "../core/metadata/client";
+import { ConnectClient } from "../core/connect";
 import { SDK_ORIGIN, mediaShim } from "../core/mediaShim";
 import { LoginGate, registry, type Ctx, type Runtime } from "../core/commands";
 import { startServer } from "./server";
@@ -99,6 +100,7 @@ const ctx: Ctx = {
   runtime,
   lyrics: new LyricsClient({ version: app.getVersion() }),
   meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force) }),
+  connect: new ConnectClient({ token: (force) => auth.accessToken("metadata", force) }),
   poke: () => poller.poke(),
   sending: (newSong) => poller.sending(newSong),
   burst: () => poller.burst(),

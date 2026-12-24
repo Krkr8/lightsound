@@ -57,7 +57,7 @@ export function fillAlbum(tracks: m.Track[], album: m.AlbumRef): void {
  * What we read of a playlist and its songs. Asked for everything, Spotify adds the list of countries
  * each song and album is sold in, and a playlist's details repeat its first 100 songs: about ten times the data.
  */
-const PLAYLIST_FIELDS = "id,name,uri,description,images,owner(id,display_name,uri),items(total)";
+const PLAYLIST_FIELDS = "id,name,uri,description,images,owner(id,display_name,uri),snapshot_id,items(total)";
 const TRACK_FIELDS = "type,id,name,uri,duration_ms,explicit,is_local,is_playable,artists(id,name,uri),album(id,name,uri,images)";
 const PLAYLIST_ITEM_FIELDS = `limit,offset,total,next,items(added_at,item(${TRACK_FIELDS}))`;
 
@@ -214,12 +214,10 @@ export class WebApi {
   async search(q: string, types: string[], offset = 0, o: Opts = {}) {
     return m.searchResults(await this.getJson(`/search?q=${encodeQuery(q)}&type=${types.join(",")}&limit=10&offset=${offset}`, o));
   }
-  savedTracks = async (offset = 0, o: Opts = {}) =>
-    m.paging(await this.getJson(`/me/tracks?limit=50&offset=${offset}`, o), m.savedTrack);
-  /** How many songs are liked, without downloading a page of them. */
-  savedTotal = async (o: Opts = {}) => m.paging(await this.getJson("/me/tracks?limit=1", o), m.savedTrack).total;
-  savedAlbums = async (offset = 0, o: Opts = {}) =>
-    m.paging(await this.getJson(`/me/albums?limit=50&offset=${offset}`, o), m.savedAlbum);
+  savedTracks = async (offset = 0, limit = 50, o: Opts = {}) =>
+    m.paging(await this.getJson(`/me/tracks?limit=${limit}&offset=${offset}`, o), m.savedTrack);
+  savedAlbums = async (offset = 0, limit = 50, o: Opts = {}) =>
+    m.paging(await this.getJson(`/me/albums?limit=${limit}&offset=${offset}`, o), m.savedAlbum);
   async followedArtists(after: string | null = null, o: Opts = {}) {
     const a = after ? `&after=${encodeQuery(after)}` : "";
     return m.followedArtists(await this.getJson(`/me/following?type=artist&limit=50${a}`, o));
@@ -249,8 +247,9 @@ export class WebApi {
     const path = `/artists/${id}/albums?include_groups=${encodeQuery(groups)}&limit=10&offset=${offset}`;
     return this.#releases.get(path, async () => m.paging(await this.getJson(path, o), m.albumSummary));
   };
-  recentlyPlayed = async (o: Opts = {}) =>
-    m.paging(await this.getJson("/me/player/recently-played?limit=50", o), m.playHistory).items;
+  /** `after` (ms epoch): only what was played since. */
+  recentlyPlayed = async (after: number | null = null, o: Opts = {}) =>
+    m.paging(await this.getJson(`/me/player/recently-played?limit=50${after === null ? "" : `&after=${after}`}`, o), m.playHistory).items;
   topArtists = async (o: Opts = {}) =>
     m.paging(await this.getJson("/me/top/artists?limit=10&time_range=short_term", o), m.artist).items;
   topTracks = async (o: Opts = {}) =>
