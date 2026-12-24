@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api, type SavedTrack, type Track } from "../lib/ipc";
+  import { api, type Paging, type SavedTrack, type Track } from "../lib/ipc";
+  import { DAY, listMark, saved as store } from "../lib/saved";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
   import { library } from "../lib/library.svelte";
@@ -28,10 +29,12 @@
     loading = true;
     try {
       const page = await api.savedTracks(next);
-      likes.mark(page.items.map((s) => s.track.uri), true);
-      saved = [...saved, ...page.items];
-      total = page.total;
-      next = nextOffset(page);
+      if (page.offset === 0) {
+        const first = page.items[0];
+        const mark = listMark(page.total, first && { added_at: first.added_at, uri: first.track.uri });
+        void store.put("liked", { mark, page } satisfies KeptLiked, era);
+      }
+      show(page);
       error = null;
     } catch (e) {
       error = String(e).replace(/^Error: /, "");
@@ -44,7 +47,34 @@
     if (scroller && next !== null && !error && nearBottom(scroller)) loadMore();
   }
 
-  onMount(() => {
+  /** The first page as it was last time, shown at once; `mark` tells whether it still is. */
+  interface KeptLiked { mark: string; page: Paging<SavedTrack> }
+  const KEEP_MS = 7 * DAY;
+  const era = store.begin();
+
+  function show(page: Paging<SavedTrack>, old = false) {
+    if (page.offset === 0) {
+      const now = new Set(page.items.map((s) => s.track.uri));
+      likes.forget(saved.map((s) => s.track.uri).filter((u) => !now.has(u)));
+    }
+    // An old page doesn't know what was removed here since.
+    likes.mark(page.items.map((s) => s.track.uri).filter((u) => !old || !likes.known(u)), true);
+    saved = page.offset === 0 ? page.items : [...saved, ...page.items];
+    total = page.total;
+    next = nextOffset(page);
+  }
+
+  onMount(async () => {
+    const old = await store.get<KeptLiked>("liked");
+    if (old && Date.now() - old.at < KEEP_MS) {
+      show(old.value.page, true);
+      // Later pages wait until it is known that this one still fits them.
+      loading = true;
+      const mark = await library.likedMark().catch(() => null);
+      loading = false;
+      if (mark === old.value.mark) return;
+      next = 0;
+    }
     loadMore();
   });
 

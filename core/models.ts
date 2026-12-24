@@ -48,6 +48,8 @@ export interface Playlist {
   description: string | null;
   images: Image[];
   owner: UserRef;
+  /** Another one after every change to the playlist. */
+  snapshot_id: string | null;
   items: Paging<PlaylistItem> | null;
 }
 export interface Artist { id: string; name: string; uri: string; images: Image[]; genres: string[] }
@@ -183,6 +185,7 @@ export const playlist = (v: unknown): Playlist => {
     description: optStr(o.description),
     images: images(o.images),
     owner: userRef(o.owner),
+    snapshot_id: optStr(o.snapshot_id),
     items: items == null ? null : paging(items, playlistItem),
   };
 };

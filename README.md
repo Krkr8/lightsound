@@ -13,7 +13,8 @@ LightSound is an independent project. It is not made, endorsed or supported by S
   grid views. Create playlists and add songs to them.
 - Search for songs, artists, albums and playlists.
 - Monthly listeners on artist pages, and total plays per song.
-- Album, playlist and artist pages, a home page built from what you play, and a queue.
+- Album, playlist and artist pages, a home page built from what you play, and a queue you can
+  shuffle and drag into the order you want.
 - Plays music on this computer, and controls your other Spotify devices (Spotify Connect).
 - Time-synced lyrics from [LRCLIB](https://lrclib.net), when it has them.
 - Page colours taken from the cover art.
@@ -125,6 +126,10 @@ Measure your own with [`tools/measure-memory.py`](tools/measure-memory.py) on Li
   - **Windows:** your Spotify sign-ins are in Windows Credential Manager, as
     `webapi.lightsound` and `metadata.lightsound`. Your Client ID and settings are in `%APPDATA%\lightsound\settings.json`, and
     WebView2 keeps its page data in `%LOCALAPPDATA%\io.github.krkr8.lightsound\`.
+- **What it remembers:** to open quickly, LightSound keeps the last answers from Spotify on your
+  computer: your playlists, saved albums, newest Liked Songs, recently played songs, and pages
+  you opened. They are not encrypted, stay in the same page data as the settings of the
+  interface, and are deleted when you log out.
 - LightSound connects to these places, on both platforms:
   - **Spotify:** the Web API and sign-in, the player script from `sdk.scdn.co`, and the audio
     streams. Spotify sees your account and what you play, as with any Spotify app.

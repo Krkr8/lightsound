@@ -1,4 +1,5 @@
 import { invoke, listen } from "./transport";
+import { saved } from "./saved";
 
 // ---- DTOs mirroring backend (PlayerState is camelCase; Web API models keep Spotify's snake_case) ----
 export type RepeatMode = "off" | "context" | "track";
@@ -53,6 +54,8 @@ export interface Playlist {
   description: string | null;
   images: Image[];
   owner: UserRef;
+  /** Another one after every change to the playlist. */
+  snapshot_id: string | null;
   items: Paging<unknown> | null;
 }
 // ---- Milestone 2 contract (backend: backend/src/webapi/models.rs + commands.rs) ----
@@ -133,6 +136,13 @@ export interface UpdateProgress { stage: "downloading" | "installing" | "restart
 
 export type Lyrics = { synced: string | null; plain: string | null; instrumental: boolean };
 
+/** How often something was started from here; a queue read before the last one shows other songs. */
+export const playRequests = { count: 0 };
+const play = (cmd: string, args: Record<string, unknown>) => {
+  playRequests.count++;
+  return invoke<void>(cmd, args);
+};
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   /** Lyrics from LRCLIB; null when it has none for this song. */
@@ -141,14 +151,15 @@ export const api = {
   saveClientId: (clientId: string) => invoke<void>("save_client_id", { clientId }),
   authStatus: () => invoke<AuthStatus>("auth_status"),
   connectPlayback: () => invoke<void>("connect_playback"),
-  connectLibrary: () => invoke<void>("connect_library"),
+  /** May sign in another account, so nothing kept from the last one stays. */
+  connectLibrary: () => saved.clear().then(() => invoke<void>("connect_library")),
   cancelLogin: () => invoke<void>("cancel_login"),
   me: () => invoke<UserProfile>("me"),
   myPlaylists: (offset = 0) => invoke<Paging<PlaylistSummary>>("my_playlists", { offset }),
   playlist: (id: string) => invoke<Playlist>("playlist", { id }),
   playlistTracks: (id: string, offset = 0) => invoke<Paging<Track>>("playlist_tracks", { id, offset }),
   playContext: (contextUri: string, trackUri?: string) =>
-    invoke<void>("play_context", { contextUri, trackUri: trackUri ?? null }),
+    play("play_context", { contextUri, trackUri: trackUri ?? null }),
   togglePlay: () => invoke<void>("toggle_play"),
   next: () => invoke<void>("next"),
   prev: () => invoke<void>("prev"),
@@ -161,9 +172,8 @@ export const api = {
   // ---- Milestone 2 ----
   /** Spotify caps search pages at 10 items. */
   search: (q: string, types: SearchType[], offset = 0) => invoke<SearchResults>("search", { q, types, offset }),
-  savedTotal: () => invoke<number>("saved_total"),
-  savedTracks: (offset = 0) => invoke<Paging<SavedTrack>>("saved_tracks", { offset }),
-  savedAlbums: (offset = 0) => invoke<Paging<SavedAlbum>>("saved_albums", { offset }),
+  savedTracks: (offset = 0, limit = 50) => invoke<Paging<SavedTrack>>("saved_tracks", { offset, limit }),
+  savedAlbums: (offset = 0, limit = 50) => invoke<Paging<SavedAlbum>>("saved_albums", { offset, limit }),
   followedArtists: (after?: string) => invoke<FollowedArtists>("followed_artists", { after: after ?? null }),
   album: (id: string) => invoke<Album>("album", { id }),
   albumTracks: (id: string, offset = 0) => invoke<Paging<Track>>("album_tracks", { id, offset }),
@@ -177,12 +187,15 @@ export const api = {
   trackPlays: (uris: string[]) => invoke<(number | null)[]>("track_plays", { uris }),
   /** An artist's exact monthly listeners; null if Spotify doesn't show them. Needs the optional details sign-in. */
   artistListeners: (id: string) => invoke<number | null>("artist_listeners", { id }),
-  recentlyPlayed: () => invoke<PlayHistory[]>("recently_played"),
+  /** The last 50 songs played, newest first; `after` (ms epoch): only the ones played since. */
+  recentlyPlayed: (after?: number) => invoke<PlayHistory[]>("recently_played", { after: after ?? null }),
   topArtists: () => invoke<Artist[]>("top_artists"),
   topTracks: () => invoke<Track[]>("top_tracks"),
   queue: (opts?: { automatic?: boolean }) => invoke<Queue>("queue", { automatic: opts?.automatic ?? false }),
-  /** Puts the upcoming songs in random order. */
-  shuffleQueue: () => invoke<void>("shuffle_queue"),
+  /** Puts the upcoming songs in random order; returns the first of them, or null if the queue must be read again. */
+  shuffleQueue: () => invoke<Track[] | null>("shuffle_queue"),
+  /** Moves songs in the queue; `shown` is the queue as the first move saw it. */
+  moveInQueue: (shown: string[], moves: [from: number, to: number][]) => invoke<void>("move_in_queue", { shown, moves }),
   addToQueue: (uri: string) => invoke<void>("add_to_queue", { uri }),
   devices: () => invoke<Device[]>("devices"),
   transferPlayback: (deviceId: string, play: boolean) => invoke<void>("transfer_playback", { deviceId, play }),
@@ -194,7 +207,7 @@ export const api = {
   addToPlaylist: (playlistId: string, uris: string[]) => invoke<void>("add_to_playlist", { playlistId, uris }),
   removeFromLibrary: (uris: string[]) => invoke<void>("remove_from_library", { uris }),
   /** Plays a list of track URIs (used for Liked Songs and search results), starting at `startUri`. */
-  playTracks: (uris: string[], startUri?: string) => invoke<void>("play_tracks", { uris, startUri: startUri ?? null }),
+  playTracks: (uris: string[], startUri?: string) => play("play_tracks", { uris, startUri: startUri ?? null }),
 
   // ---- Milestone 3 ----
   /** null until the player has registered with Spotify. */
@@ -212,7 +225,7 @@ export const api = {
   /** Fresh Web API access token for the player SDK. */
   accessToken: () => invoke<string>("access_token"),
   /** Forgets all logins on this computer; the app returns to setup. */
-  logOut: () => invoke<void>("log_out"),
+  logOut: () => saved.clear().then(() => invoke<void>("log_out")),
 
   // ---- Updates ----
   /** Asks GitHub for the latest release. */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Ellipsis } from "@lucide/svelte";
+  import { catalogue } from "../lib/catalogue";
   import { api, type Album, type AlbumSummary, type Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
@@ -25,12 +26,13 @@
 
   let { id }: { id: string } = $props();
 
-  let album = $state<Album | null>(null);
-  let tracks = $state<Track[]>([]);
+  let album = $state.raw<Album | null>(null);
+  // Raw: only ever replaced.
+  let tracks = $state.raw<Track[]>([]);
   let next = $state<number | null>(null);
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
-  let more = $state<AlbumSummary[]>([]);
+  let more = $state.raw<AlbumSummary[]>([]);
   let generation = 0;
 
   // Re-run only when `id` changes; everything else is read untracked to avoid a reload loop.
@@ -47,7 +49,7 @@
     error = null;
     more = [];
     loadingMore = false;
-    api.album(current).then(
+    catalogue.album(current).then(
       (a) => {
         if (gen !== generation) return;
         album = a;
@@ -56,7 +58,7 @@
         likes.ensure([a.uri]);
         const artistId = a.artists[0]?.id;
         if (artistId)
-          api.artistAlbums(artistId, "album,single", 0).then(
+          catalogue.releases(artistId, "album,single").then(
             (p) => { if (gen === generation) more = p.items.filter((x) => x.id !== a.id); },
             () => {},
           );

@@ -31,7 +31,8 @@ test("songs played since show up when a page opens again later", async () => {
   vi.setSystemTime(Date.now() + HISTORY_FRESH_MS);
   s.load();
   await settle();
-  expect(s.history).toEqual([{ played_at: "2" }]);
+  expect(api.recentlyPlayed).toHaveBeenLastCalledWith(Date.parse("1"));
+  expect(s.history).toEqual([{ played_at: "2" }, { played_at: "1" }]);
   expect(api.topTracks).toHaveBeenCalledTimes(1);
 });
 

@@ -207,6 +207,11 @@ export class MetadataClient {
     return decodeTrack(await this.get(`/metadata/4/track/${idToGid(id)}`));
   }
 
+  /** Details of songs, in the order asked for; ones Spotify has nothing for are skipped. */
+  songs(uris: string[]): Promise<Track[]> {
+    return this.tracks(uris.filter((u) => TRACK_URI.test(u)).map((u) => idToGid(u.split(":")[2])));
+  }
+
   /** Songs in the order asked for; ones Spotify has nothing for are skipped. */
   private async tracks(gids: string[]): Promise<Track[]> {
     const uris = gids.map((g) => `spotify:track:${gidToId(g)}`);

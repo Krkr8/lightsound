@@ -1,7 +1,8 @@
 <script lang="ts">
   import { router } from "../lib/router.svelte";
   import { untrack } from "svelte";
-  import { api, type Playlist, type Track } from "../lib/ipc";
+  import { api, type Paging, type Playlist, type Track } from "../lib/ipc";
+  import { DAY, saved } from "../lib/saved";
   import { player } from "../lib/player.svelte";
   import { bestImage } from "../lib/format";
   import { library } from "../lib/library.svelte";
@@ -13,7 +14,7 @@
 
   let { id, onerror }: { id: string; onerror: (msg: string) => void } = $props();
 
-  let playlist = $state<Playlist | null>(null);
+  let playlist = $state.raw<Playlist | null>(null);
   // Raw: the list is only ever replaced, and deep tracking of every song is slow on long lists.
   let tracks = $state.raw<Track[]>([]);
   let total = $state(0);
@@ -25,6 +26,16 @@
   /** Bumped on every reset so responses for an earlier visit (even of the same id) are dropped. */
   let generation = 0;
 
+  /** The first page as it was last time; `playlist.snapshot_id` tells whether it still is. */
+  interface KeptPlaylist { playlist: Playlist; page: Paging<Track> }
+  const KEEP_MS = 7 * DAY;
+
+  function show(page: Paging<Track>) {
+    tracks = page.offset === 0 ? page.items : [...tracks, ...page.items];
+    total = page.total;
+    nextOffset = page.next ? page.offset + page.limit : null;
+  }
+
   async function loadMore(forId: string) {
     if (nextOffset === null || loadingMore) return;
     const gen = generation;
@@ -33,9 +44,9 @@
       const first = nextOffset === 0;
       const page = await api.playlistTracks(forId, nextOffset);
       if (gen !== generation) return;
-      tracks = [...tracks, ...page.items];
-      total = page.total;
-      nextOffset = page.next ? page.offset + page.limit : null;
+      show(page);
+      if (first) firstPage = page;
+      keep(forId);
       // The backend falls back to the metadata service for followed playlists; an empty first page for a playlist
       // that has songs means neither route could list them.
       if (first && page.items.length === 0 && knownTotal(forId) > 0) restricted = NOT_LISTABLE;
@@ -65,7 +76,15 @@
     untrack(() => reset(current));
   });
 
-  function reset(current: string) {
+  /** The page and the playlist's details arrive in either order. */
+  let firstPage: Paging<Track> | null = null;
+  function keep(forId: string) {
+    if (!playlist?.snapshot_id || playlist.id !== forId || !firstPage?.items.length) return;
+    void saved.put(`playlist ${forId}`, { playlist, page: firstPage } satisfies KeptPlaylist);
+    firstPage = null;
+  }
+
+  async function reset(current: string) {
     const gen = ++generation;
     loadingMore = false;
     playlist = null;
@@ -74,14 +93,33 @@
     nextOffset = 0;
     restricted = null;
     error = null;
-    api.playlist(current)
-      .then((p) => {
-        if (gen === generation) playlist = p;
-      })
-      .catch((e) => {
-        if (gen === generation) error = String(e);
-      });
-    loadMore(current);
+    firstPage = null;
+    const asked = api.playlist(current);
+    asked.catch(() => {});
+    const old = await saved.get<KeptPlaylist>(`playlist ${current}`);
+    if (gen !== generation) return;
+    const known = old && Date.now() - old.at < KEEP_MS ? old.value : null;
+    if (known) {
+      playlist = known.playlist;
+      show(known.page);
+      // Later pages wait until it is known that this one still fits them.
+      loadingMore = true;
+    } else loadMore(current);
+    try {
+      const p = await asked;
+      if (gen !== generation) return;
+      playlist = p;
+      if (!known) return keep(current);
+      loadingMore = false;
+      if (p.snapshot_id && p.snapshot_id === known.playlist.snapshot_id) return;
+      nextOffset = 0;
+      await loadMore(current);
+    } catch (e) {
+      if (gen !== generation) return;
+      if (known && String(e).includes("Network error")) onerror(String(e));
+      else error = String(e);
+      if (known) loadingMore = false;
+    }
   }
 
   const isThisContextPlaying = $derived(

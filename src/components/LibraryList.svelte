@@ -41,7 +41,7 @@
     {#each Array(6) as _}
       <li class="skeleton"><div class="sk-img"></div>{#if !iconOnly}<div class="sk-lines"><div></div><div></div></div>{/if}</li>
     {/each}
-  {:else if library.error && !iconOnly}
+  {:else if library.error && library.playlists.length === 0 && !iconOnly}
     <li class="msg">Couldn't load your library. <button onclick={() => library.load()}>Try again</button></li>
   {:else if rows.length === 0 && !iconOnly}
     <li class="msg">{library.query ? `Couldn't find "${library.query}"` : emptyText[library.filter ?? "playlist"]}</li>

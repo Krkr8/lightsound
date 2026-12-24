@@ -7,10 +7,11 @@
   import { overlayScroll } from "../../lib/scrollbar";
   import PanelHeader from "./PanelHeader.svelte";
   import QueueRow from "./QueueRow.svelte";
+  import QueueList from "./QueueList.svelte";
 
   /** Spotify's Queue / Recently played tabs. */
   let tab = $state<"queue" | "history">("queue");
-  onMount(() => { queue.refresh(); home.load(); });
+  onMount(() => { queue.show(player.shown.trackUri); home.load(); });
   const now = $derived(queue.data?.currently_playing ?? null);
   const upNext = $derived(queue.data?.queue ?? []);
   const from = $derived(player.state.album);
@@ -42,7 +43,7 @@
       <section>
         <div class="head"><h2>{from ? `Next from: ${from}` : "Next up"}</h2></div>
         {#if upNext.length}
-          <ul>{#each upNext as t, i (t.uri + i)}<QueueRow track={t} />{/each}</ul>
+          <QueueList songs={upNext} />
         {:else}
           <p class="hint">Nothing queued. Right-click a song and choose "Add to queue".</p>
         {/if}

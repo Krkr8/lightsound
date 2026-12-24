@@ -153,14 +153,20 @@ describe("requests", () => {
     expect([page.total, page.offset, page.next, page.items.length]).toEqual([101, 100, null, 1]);
     const [head, items] = calls.map((c) => new URL(c.url));
     expect(head!.pathname).toBe("/playlists/pl1");
-    expect(head!.searchParams.get("fields")).toMatch(/^id,name,uri,.*items\(total\)$/);
+    expect(head!.searchParams.get("fields")).toMatch(/^id,name,uri,.*snapshot_id,items\(total\)$/);
     expect([items!.pathname, items!.searchParams.get("limit"), items!.searchParams.get("offset")]).toEqual(["/playlists/pl1/items", "100", "100"]);
     expect(items!.searchParams.get("fields")).toMatch(/^limit,offset,total,next,items\(added_at,item\(type,/);
   });
-  it("counts the liked songs from a single-song page", async () => {
-    const { api, calls } = setup([ok({ limit: 1, offset: 0, total: 812, next: null, items: [] })]);
-    expect(await api.savedTotal()).toBe(812);
-    expect(calls[0].url).toBe("http://x/me/tracks?limit=1");
+  it("asks for as little as it needs to see whether a list changed", async () => {
+    const { api, calls } = setup([ok({ total: 812, items: [] }), ok({ total: 3, items: [] }), ok({ items: [] }), ok({ items: [] })]);
+    expect((await api.savedTracks(0, 1)).total).toBe(812);
+    await api.savedAlbums(0, 1);
+    await api.recentlyPlayed(1700000000123);
+    await api.recentlyPlayed();
+    expect(calls.map((c) => c.url.slice(8))).toEqual([
+      "/me/tracks?limit=1&offset=0", "/me/albums?limit=1&offset=0",
+      "/me/player/recently-played?limit=50&after=1700000000123", "/me/player/recently-played?limit=50",
+    ]);
   });
   it("create playlist posts the name, private", async () => {
     const body = { id: "pl9", name: "My Playlist #3", uri: "spotify:playlist:pl9", images: [], owner: { id: "me", display_name: "Me", uri: null }, description: null, items: null };

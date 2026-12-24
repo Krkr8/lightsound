@@ -43,7 +43,9 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `electron/tokens.ts` | Token store, encrypted with the desktop keyring. |
 | `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
-| `core/shuffleQueue.ts` | "Shuffle queue": the queue can't be reordered, so the upcoming songs are started again as one shuffled list. |
+| `core/connect.ts` | Puts the queue in another order (moving songs, "Shuffle queue") through Spotify Connect. |
+| `core/shuffleQueue.ts` | The same without the optional sign-in: the upcoming songs are started again as one list. |
+| `src/lib/saved.ts` | Spotify's last answers, kept in the page's IndexedDB so pages open at once. |
 | `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists, total plays, monthly listeners. |
 | `core/recent.ts` | Short-lived memory of albums, artists and similar results. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
@@ -101,7 +103,8 @@ A second, optional sign-in ("artist and playlist details") uses the client ID of
 desktop app, with the redirect `http://127.0.0.1:8989/login`. Its token is stored and refreshed
 the same way. It exists to read an artist's top tracks and
 monthly listeners, songs' total plays, and the contents of playlists you follow but don't own
-from Spotify's internal endpoints, because the Web API doesn't serve them (any more). That path is unofficial. Nothing else depends on it.
+from Spotify's internal endpoints, because the Web API doesn't serve them (any more). It also puts the queue in another order
+(see [The queue](#the-queue)). That path is unofficial. Nothing else depends on it.
 
 Logging out restarts the app, so nothing of one account is left in the page for the next.
 
@@ -169,9 +172,49 @@ details, or total plays). If a batch fails it looks the songs up one by one, 8 a
 playlist's song order is downloaded when its first page opens and reused for the later pages.
 Monthly listeners come from the artist's "about" data, one request per artist.
 
-Albums, artists, their releases and popular songs are remembered for 30 minutes
-(`core/recent.ts`), so going back to a page makes no requests for them. Playlists and Liked Songs
-are always asked for again, because they change.
+### Saved answers
+
+The interface keeps Spotify's last answers in IndexedDB (`src/lib/saved.ts`, the 200 written
+last) and shows them at once, also after a restart. What it asks Spotify then depends on how the
+data changes:
+
+| What | Asked again |
+|---|---|
+| Your playlists, followed artists | every start; the page changes only if the answer differs |
+| Liked Songs, saved albums | one request for the newest item. Anything added changes that item and anything removed changes the total, so if both are the same, so is the list |
+| A playlist's songs | its `snapshot_id` with every visit; the songs only if that changed |
+| Recently played | only what was played since the newest known song; all of it once a day |
+| Hearts of songs | kept as long as Liked Songs hasn't changed (`src/lib/likes.svelte.ts`) |
+| Your top artists and songs | after 12 hours |
+| Artists, their releases, popular songs and listeners; your profile | after a day |
+| Albums | after 7 days |
+
+Playlists and Liked Songs are downloaded in full again after 7 days in any case. Logging out, or
+connecting your library again, deletes everything kept. Raise `FORMAT` in `saved.ts` when the
+shape of something kept changes. While the app runs, `core/recent.ts` also remembers albums,
+artists and later pages of releases for 30 minutes.
+
+## The queue
+
+The queue panel reads Spotify's queue once (at most 20 songs) and then follows along by itself
+(`src/lib/queue.svelte.ts`): when the next song is the one it expected, it only moves the list up.
+It asks again when another song plays, when fewer than 8 songs are left, after shuffle or repeat
+is switched, or after 10 minutes.
+
+The Web API can't change the order of the queue. Spotify's own apps can: they send the device
+that is playing a new list (Connect's `set_queue`). `core/connect.ts` does the same with the token
+of the optional sign-in. It opens a websocket to `dealer.spotify.com` for a connection id, reads
+the state of the playing device, and sends the list back in the new order. The song that is
+playing isn't touched, songs you added yourself can be moved too, and the playlist carries on
+after the list. The socket closes 25 seconds after the last change. This is unofficial, so
+when it fails, or without that sign-in, the app does what the Web API allows: it starts the
+same song again at the same position with the upcoming songs in the new order
+(`core/shuffleQueue.ts`). That skips for about a third of a second, takes at most 100 songs, and
+leaves songs you added yourself in front.
+
+Rows are dragged with pointer events (`src/components/panel/QueueList.svelte`), because Tauri's
+window takes HTML drag and drop for itself on Windows. The list shows a move at once; moves made
+while one is being sent go out together after it.
 
 ## Lyrics
 

@@ -4,7 +4,8 @@ import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from ".
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
 import { playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
-import { QUEUE_WINDOW, addedInFront, mix, sampleList, songUris, stillWaiting } from "./shuffleQueue";
+import { ConnectError, QueueChanged, mixed, moved, type ConnectClient, type ConnectSong, type Move } from "./connect";
+import { QUEUE_WINDOW, addedInFront, listInOrder, mix, sampleList, shuffled, songUris, stillWaiting } from "./shuffleQueue";
 import type { Token, TokenKind } from "./types";
 import type { LyricsClient } from "./lyrics";
 import type { Updater } from "./updater";
@@ -49,7 +50,9 @@ export interface Ctx {
   runtime: Runtime;
   lyrics: Pick<LyricsClient, "get">;
   /** Spotify's metadata service, for data the Web API no longer serves (needs the metadata sign-in). */
-  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks" | "hasPlaylist" | "trackPlays" | "monthlyListeners" | "forget">;
+  meta: Pick<MetadataClient, "artistTopTracks" | "playlistTracks" | "hasPlaylist" | "songs" | "trackPlays" | "monthlyListeners" | "forget">;
+  /** Spotify Connect's queue command (needs the metadata sign-in too). */
+  connect: Pick<ConnectClient, "reorder" | "close">;
   /** Wakes the poller early after a command aimed at another device. */
   poke(): void;
   /** A command is on its way to another device; call the result when it is done (that also pokes). `newSong`: it should change the song. */
@@ -228,6 +231,48 @@ async function songsAfter(ctx: Ctx, lastQueued: string): Promise<string[]> {
   return playback.shuffle_state ? songs : songs.slice(songs.lastIndexOf(lastQueued) + 1);
 }
 
+/** 50 is the most Spotify gives at once; 1 is enough to see whether a list changed. */
+const pageSize = (a: Args) => Math.min(50, Math.max(1, num(a, "limit", 50)));
+
+class NothingToShuffle extends Error {
+  constructor() {
+    super("There is nothing to shuffle.");
+  }
+}
+
+/** Changes the queue with Connect's own command; null when that isn't possible here and now. */
+async function viaConnect(ctx: Ctx, change: (next: ConnectSong[]) => ConnectSong[]): Promise<string[] | null> {
+  if (!ctx.tokens.load("metadata")) return null;
+  try {
+    return await ctx.connect.reorder(change);
+  } catch (e) {
+    if (!(e instanceof ConnectError)) throw e;
+    console.warn("could not change the queue through Connect:", e.message);
+    return null;
+  }
+}
+
+/** Songs after the ones the queue shows, if there can be any. Without them the music just ends sooner. */
+const moreSongs = async (ctx: Ctx, shown: number, rest: Track[]): Promise<string[]> =>
+  shown < QUEUE_WINDOW || rest.length === 0 ? [] : songsAfter(ctx, rest[rest.length - 1].uri).catch(() => []);
+
+/** The way without Connect: starts the playing song again, from where it is, with the songs `list` puts after it. */
+async function restart(ctx: Ctx, list: (q: { now: string; added: string[]; rest: Track[] }) => Promise<string[]>): Promise<void> {
+  const t = target(ctx);
+  const playing = ctx.runtime.lastState?.trackUri ?? null;
+  const { currently_playing: now, queue } = await ctx.api.queue();
+  if (!now || songUris([now]).length === 0) throw new Error("Nothing is playing.");
+  // Spotify plays these first whatever is started; in the list too, they would play twice.
+  const added = queue.slice(0, addedInFront(queue, ctx.runtime.added ?? [])).map((s) => s.uri);
+  const uris = await list({ now: now.uri, added, rest: queue.slice(added.length).filter((s) => !added.includes(s.uri)) });
+  await send(ctx, t, () => {
+    const s = ctx.runtime.lastState;
+    if ((s?.trackUri ?? null) !== playing) throw new QueueChanged();
+    return ctx.api.playOn(t.device, playBody(null, uris, now.uri, s ? positionNow(s) : 0));
+  });
+  ctx.runtime.list = uris;
+}
+
 const effectiveName = (custom: string | null) => custom ?? APP_NAME;
 
 /** The only commands the interface may invoke. */
@@ -264,6 +309,7 @@ export const registry: Record<string, Command> = {
     ctx.tokens.clear();
     ctx.api.forget();
     ctx.meta.forget();
+    ctx.connect.close();
     ctx.runtime.engineDeviceId = null;
     ctx.runtime.remoteActive = false;
     ctx.runtime.lastState = null;
@@ -357,24 +403,39 @@ export const registry: Record<string, Command> = {
     await send(ctx, t, () => ctx.api.playOn(t.device, body));
     ctx.runtime.list = uris;
   },
-  /** Puts the upcoming songs in random order; the song that is playing carries on. */
+  /**
+   * Puts the upcoming songs in random order; the song that is playing carries on. Returns the first
+   * songs of the new order, or null when the queue has to be read again to know them.
+   */
   shuffle_queue: async (_a, ctx) => {
-    const t = target(ctx);
-    const playing = ctx.runtime.lastState?.trackUri ?? null;
-    const { currently_playing: now, queue } = await ctx.api.queue();
-    // Spotify plays these first whatever is started; in the list too, they would play twice.
-    const added = queue.slice(0, addedInFront(queue, ctx.runtime.added ?? [])).map((s) => s.uri);
-    const rest = queue.slice(added.length).filter((s) => !added.includes(s.uri));
-    if (!now || songUris([now]).length === 0 || songUris(rest).length < 2) throw new Error("There is nothing to shuffle.");
-    // Without these the songs in the queue still get shuffled; the music just ends sooner.
-    const more = queue.length < QUEUE_WINDOW ? [] : await songsAfter(ctx, queue[queue.length - 1].uri).catch(() => []);
-    const uris = mix(now.uri, rest, more.filter((u) => !added.includes(u)));
-    await send(ctx, t, () => {
-      const s = ctx.runtime.lastState;
-      if ((s?.trackUri ?? null) !== playing) throw new Error("The song just changed. Try again.");
-      return ctx.api.playOn(t.device, playBody(null, uris, now.uri, s ? positionNow(s) : 0));
+    let first: Promise<Track[] | null> = Promise.resolve(null);
+    const order = await viaConnect(ctx, (next) => {
+      const out = mixed(next, (songs) => shuffled(songs));
+      if (out.every((t, i) => t === next[i])) throw new NothingToShuffle();
+      // Looked up while the new order is on its way.
+      first = ctx.meta.songs(out.map((t) => t.uri).filter((u) => u.startsWith("spotify:track:")).slice(0, QUEUE_WINDOW)).catch(() => null);
+      return out;
     });
-    ctx.runtime.list = uris;
+    if (order) return first;
+    await restart(ctx, async ({ now, added, rest }) => {
+      if (songUris(rest).length < 2) throw new NothingToShuffle();
+      return mix(now, rest, (await moreSongs(ctx, added.length + rest.length, rest)).filter((u) => !added.includes(u)));
+    });
+    return null;
+  },
+  /** Moves songs in the queue. `shown`: the upcoming songs as the moves saw them; `moves`: [from, to] pairs, one after another. */
+  move_in_queue: async (a, ctx) => {
+    const shown = strs(a, "shown");
+    const moves = a.moves as Move[];
+    const place = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < shown.length;
+    if (!Array.isArray(moves) || moves.length === 0 || !moves.every((m) => Array.isArray(m) && m.length === 2 && m.every(place))) throw bad("moves");
+    if (await viaConnect(ctx, (next) => moved(next, shown, moves))) return;
+    await restart(ctx, async ({ now, added, rest }) => {
+      if (Math.min(...moves.flat()) < added.length) throw new Error("To move songs you added yourself, connect artist and playlist details in Settings.");
+      const queue = [...added, ...rest.map((t) => t.uri)];
+      const order = moved(queue.map((uri) => ({ uri })), shown, moves).map((t) => t.uri).slice(added.length);
+      return listInOrder(now, order, await moreSongs(ctx, queue.length, rest));
+    });
   },
   set_shuffle: async (a, ctx) => {
     const t = target(ctx);
@@ -432,9 +493,8 @@ export const registry: Record<string, Command> = {
     }
   },
   search: async (a, ctx) => ctx.api.search(str(a, "q"), strs(a, "types"), num(a, "offset", 0)),
-  saved_tracks: async (a, ctx) => ctx.api.savedTracks(num(a, "offset", 0)),
-  saved_total: async (_a, ctx) => ctx.api.savedTotal(),
-  saved_albums: async (a, ctx) => ctx.api.savedAlbums(num(a, "offset", 0)),
+  saved_tracks: async (a, ctx) => ctx.api.savedTracks(num(a, "offset", 0), pageSize(a)),
+  saved_albums: async (a, ctx) => ctx.api.savedAlbums(num(a, "offset", 0), pageSize(a)),
   followed_artists: async (a, ctx) => ctx.api.followedArtists(optStr(a, "after")),
   album: async (a, ctx) => ctx.api.album(str(a, "id")),
   album_tracks: async (a, ctx) => ctx.api.albumTracks(str(a, "id"), num(a, "offset", 0)),
@@ -453,7 +513,7 @@ export const registry: Record<string, Command> = {
     requireMetadata(ctx);
     return ctx.meta.monthlyListeners(str(a, "id"));
   },
-  recently_played: async (_a, ctx) => ctx.api.recentlyPlayed(),
+  recently_played: async (a, ctx) => ctx.api.recentlyPlayed(a.after == null ? null : num(a, "after", 0)),
   top_artists: async (_a, ctx) => ctx.api.topArtists(),
   top_tracks: async (_a, ctx) => ctx.api.topTracks(),
   library_contains: async (a, ctx) => {
