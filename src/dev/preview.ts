@@ -402,7 +402,16 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
   }
 }
 
-const { emit } = installMockTransport((cmd, args) => { calls.push({ cmd, args }); return handle(cmd, args as Args); });
+/** How long no request has been waiting for its answer, in milliseconds. The page tests start once the app has what it asked for. */
+let waiting = 0;
+let quietSince = performance.now();
+Object.assign(window, { previewQuiet: () => (waiting ? 0 : performance.now() - quietSince) });
+
+const { emit } = installMockTransport((cmd, args) => {
+  calls.push({ cmd, args });
+  waiting++;
+  return handle(cmd, args as Args).finally(() => { waiting--; quietSince = performance.now(); });
+});
 
 await import("../main");
 
