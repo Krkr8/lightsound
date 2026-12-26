@@ -16,7 +16,6 @@ export function tipPosition(anchor: Rect, w: number, h: number, vp: { width: num
 export function installTooltips(delay = 500): () => void {
   const tip = document.createElement("div");
   tip.className = "tooltip";
-  tip.setAttribute("role", "tooltip");
   document.body.appendChild(tip);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let current: HTMLElement | null = null;
@@ -36,6 +35,7 @@ export function installTooltips(delay = 500): () => void {
     clearTimeout(timer);
     current = null;
     tip.classList.remove("show");
+    tip.removeAttribute("role"); // an empty one has nothing to tell a screen reader
   };
   const over = (e: PointerEvent) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[title], [data-tip], button[aria-label]");
@@ -48,6 +48,7 @@ export function installTooltips(delay = 500): () => void {
     timer = setTimeout(() => {
       if (current !== el || !el.isConnected) return;
       tip.textContent = text;
+      tip.setAttribute("role", "tooltip");
       const pos = tipPosition(el.getBoundingClientRect(), tip.offsetWidth, tip.offsetHeight, { width: innerWidth, height: innerHeight });
       tip.style.left = `${pos.left}px`;
       tip.style.top = `${pos.top}px`;

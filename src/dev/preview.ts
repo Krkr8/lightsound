@@ -3,13 +3,14 @@
 // Query flags: ?onboarding (first-run screens), ?offline (calls that need the optional artist and
 // playlist details sign-in fail, as before it's done), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency), ?fast (hardly any, for the page tests),
 // ?engine=starting|error (player engine not ready), ?reconnect (library token predates the player),
-// ?saved=1 (keeps answers between reloads like the app; another number changes the playlists), ?moveFails (songs in the queue can't be moved), ?noUpdate (already on the latest version), ?updateFails (the install step fails).
+// ?saved=1 (keeps answers between reloads like the app; another number changes the playlists), ?moveFails (songs in the queue can't be moved), ?pageFails=100 (that page of Liked Songs fails once), ?noUpdate (already on the latest version), ?updateFails (the install step fails).
 import { installMockTransport } from "../lib/transport";
 import type {
   Album, EngineStatus, Settings, AlbumSummary, Artist, Device, Paging, PlayerState, PlayHistory, PlaylistSummary, SavedAlbum, SavedTrack, SearchType, Track,
 } from "../lib/ipc";
 
 import { saved as store } from "../lib/saved";
+import { LIKED } from "../../core/models";
 
 const params = new URLSearchParams(location.search);
 if (!params.has("saved")) store.off();
@@ -21,6 +22,7 @@ const emptyAccount = params.has("empty");
 const latency = params.has("slow") ? 1500 : params.has("fast") ? 8 : 120;
 let needsReconnect = params.has("reconnect");
 let loggedOut = false;
+let failingPage = params.has("pageFails") ? Number(params.get("pageFails")) : null;
 const engineStatus: EngineStatus = ({
   starting: { state: "starting" },
   error: { state: "error", message: "The player stopped. Restarting…" },
@@ -108,6 +110,7 @@ const albums: Album[] = albumDefs.map(([name, ai, type, date, count, hue], i) =>
 const summary = ({ tracks: _t, copyrights: _c, ...rest }: Album): AlbumSummary => rest;
 const allTracks = albums.flatMap((a) => a.tracks!.items);
 const trackByUri = new Map(allTracks.map((t) => [t.uri, t]));
+const tracksOf = (uris: unknown) => (uris as string[]).map((u) => trackByUri.get(u)).filter((t): t is Track => !!t);
 
 const playlistNames = ["Night drive", "Focus, no vocals", "Sunday kitchen", "Gym", "Rainy windows", "Old favourites", "Road trip 2026", "Chill evening"];
 const playlists: PlaylistSummary[] = emptyAccount ? [] : playlistNames.map((name, i) => ({
@@ -133,7 +136,7 @@ const liked: SavedTrack[] = emptyAccount ? [] : Array.from({ length: likedCount 
 // Liked list repeats songs past the catalog size; give the repeats their own URIs so the list is realistic.
 liked.forEach((s, i) => {
   const round = Math.floor(i / likedPool.length);
-  if (round > 0) s.track = { ...s.track, id: `${s.track.id}${"x".repeat(round)}`, uri: `${s.track.uri}${"x".repeat(round)}` };
+  if (round > 0) trackByUri.set((s.track = { ...s.track, id: `${s.track.id}${"x".repeat(round)}`, uri: `${s.track.uri}${"x".repeat(round)}` }).uri, s.track);
 });
 const savedAlbums: SavedAlbum[] = emptyAccount ? [] : [0, 6, 3, 10, 7].map((i, n) => ({ added_at: new Date(clock - n * 9 * day).toISOString(), album: summary(albums[i]) }));
 const followed = emptyAccount ? [] : [artists[0], artists[3], artists[1], artists[6]];
@@ -156,15 +159,15 @@ const toState = (t: Track): Partial<PlayerState> => ({
 let state: PlayerState = {
   ...(toState(context[0]) as PlayerState),
   playing: true, positionMs: 74_000, volume: 40000, shuffle: true, repeat: "context", updatedAtMs: Date.now(),
-  device: new URLSearchParams(location.search).has("remote") ? "Pixel 7" : null,
+  device: new URLSearchParams(location.search).has("remote") ? "Pixel 7" : null, contextUri: albums[0].uri,
 };
 function update(patch: Partial<PlayerState>) {
   state = { ...state, ...patch, updatedAtMs: Date.now() };
   emit("player-state", state);
 }
-function playList(list: Track[], startUri?: string | null) {
+function playList(list: Track[], startUri: string | null, contextUri: string | null) {
   context = list;
-  update({ ...toState(list.find((t) => t.uri === startUri) ?? list[0]), playing: true });
+  update({ ...toState(list.find((t) => t.uri === startUri) ?? list[0]), playing: true, contextUri });
 }
 function step(dir: 1 | -1) {
   if (dir === 1 && userQueue.length) return update({ ...toState(userQueue.shift()!), playing: true });
@@ -248,7 +251,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
         playlists: types.includes("playlist") ? page(playlists.filter((p) => has(p.name, q) || has(p.description ?? "", q)), offset, 10) : null,
       };
     }
-    case "saved_tracks": return page(liked.filter((s) => saved.has(s.track.uri)), offset, (args.limit as number) ?? 50);
+    case "saved_tracks":
+      if (offset > 0 && offset === failingPage) { failingPage = null; throw "Couldn't reach Spotify. Check your internet connection."; }
+      return page(liked.filter((s) => saved.has(s.track.uri)), offset, (args.limit as number) ?? 50);
     case "saved_albums": return page(savedAlbums.filter((s) => saved.has(s.album.uri)), offset, (args.limit as number) ?? 50);
     case "followed_artists": return { items: followed, total: followed.length, next_after: null };
     case "album": return albums.find((a) => a.id === id) ?? albums[0];
@@ -302,13 +307,14 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "add_to_playlist": return null;
     case "save_to_library": (args.uris as string[]).forEach((u) => saved.add(u)); return null;
     case "remove_from_library": (args.uris as string[]).forEach((u) => saved.delete(u)); return null;
-    case "play_tracks": playList((args.uris as string[]).map((u) => trackByUri.get(u) ?? liked.find((s) => s.track.uri === u)?.track).filter((t): t is Track => !!t), args.startUri as string | null); return null;
+    case "play_tracks": playList(tracksOf(args.uris), args.startUri as string | null, args.from as string | null); return null;
+    case "play_liked": playList(liked.filter((s) => saved.has(s.track.uri)).map((s) => s.track), args.startUri as string | null, LIKED); return null;
     case "play_context": {
       const ctx = String(args.contextUri);
       const list = ctx.startsWith("spotify:album:") ? albums.find((a) => a.uri === ctx)?.tracks!.items
         : ctx.startsWith("spotify:playlist:") ? playlistTracks(Math.max(0, playlists.findIndex((p) => p.uri === ctx)))
         : allTracks.filter((t) => t.artists[0].uri === ctx);
-      playList(list?.length ? list : allTracks, args.trackUri as string | null);
+      playList(list?.length ? list : allTracks, args.trackUri as string | null, ctx);
       return null;
     }
     case "toggle_play": update({ playing: !state.playing, positionMs: state.positionMs + (state.playing ? Date.now() - state.updatedAtMs : 0) }); return null;

@@ -30,17 +30,17 @@
   const r = (s: string) => (region ? `${region}${s}` : undefined);
 </script>
 
-<div class="row" class:big role="row" tabindex="-1" data-region={region} oncontextmenu={(e) => openSongMenu(e, track ?? null)}>
-  <button class="main" {onclick} ondblclick={onplay}>
-    <span class="media" class:round data-region={r("-media")}>
-      <Cover src={image} {size} radius={round ? size / 2 : 4} />
-      {#if onplay && !big}<span class="play" role="presentation"><Play size={16} fill="currentColor" /></span>{/if}
-    </span>
-    <span class="text">
-      <span class="title ellipsis" data-region={r("-title:text")}><span>{title}</span></span>
-      {#if subtitle}<span class="sub ellipsis" data-region={r("-subtitle:text")}><span>{@render subtitle()}</span></span>{/if}
-    </span>
-  </button>
+<!-- The title's button covers the whole row (see .title::after); the links and other buttons lie on top of it. -->
+<div class="row" class:big role={big ? "group" : "listitem"} aria-label={big ? "Top result" : undefined} data-region={region}
+  oncontextmenu={(e) => openSongMenu(e, track ?? null)}>
+  <span class="media" class:round data-region={r("-media")}>
+    <Cover src={image} {size} radius={round ? size / 2 : 4} />
+    {#if onplay && !big}<span class="play"><Play size={16} fill="currentColor" /></span>{/if}
+  </span>
+  <span class="text">
+    <button class="title ellipsis" data-region={r("-title:text")} {onclick} ondblclick={onplay}><span>{title}</span></button>
+    {#if subtitle}<span class="sub ellipsis" data-region={r("-subtitle:text")}><span>{@render subtitle()}</span></span>{/if}
+  </span>
   {#if pill || (track && !big)}
     <!-- Spotify's 250 px slot: type pill on the left, add and "…" buttons on the right. -->
     <span class="slot">
@@ -69,13 +69,16 @@
   .row:hover { background: var(--tinted); }
   .row.big { height: 104px; padding: 16px; background: var(--hover); }
   .row.big:hover { background: #333; }
-  .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-12); text-align: left; height: 100%; }
-  .big .main { gap: var(--sp-24); }
+  .row.big { column-gap: var(--sp-24); }
   .media { position: relative; flex: none; display: block; }
   .play { position: absolute; inset: 0; display: none; place-items: center; background: rgba(0, 0, 0, 0.5); border-radius: 4px; color: var(--text); }
   .row:hover .play { display: grid; }
-  .text { display: flex; flex-direction: column; min-width: 0; }
-  .title, .sub { display: flex; min-width: 0; font-size: var(--fs-md); }
+  .text { flex: 1; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .title, .sub { display: flex; min-width: 0; max-width: 100%; font-size: var(--fs-md); text-align: left; }
+  .title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  .title:focus-visible { outline: none; }
+  .title:focus-visible::after { outline: 2px solid var(--text); outline-offset: -2px; border-radius: var(--radius-card); }
+  .sub :global(.link), .slot button { position: relative; z-index: 1; }
   .title > span, .sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title > span { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
   .big .title { line-height: 29px; }
@@ -93,7 +96,7 @@
   .row:hover .more, .row:focus-within .more { opacity: 1; }
   .add:hover, .more:hover { color: var(--text); transform: scale(var(--hover-scale)); }
   .big-play {
-    position: absolute; right: 16px; top: 50%; translate: 0 -50%; width: 48px; height: 48px; border-radius: 50%;
+    position: absolute; z-index: 1; right: 16px; top: 50%; translate: 0 -50%; width: 48px; height: 48px; border-radius: 50%;
     display: grid; place-items: center; background: var(--text); color: #000; opacity: 0; transition: opacity var(--dur-fast);
   }
   .row:hover .big-play, .big-play:focus-visible { opacity: 1; }

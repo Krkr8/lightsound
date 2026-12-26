@@ -9,7 +9,10 @@
   import { appVersion } from "../lib/transport";
   import { MAX_DEVICE_NAME } from "../lib/collections";
   import { DISK_CACHE_MB } from "../../core/settings";
+  import { keepScroll } from "../lib/keepScroll";
+  import { router } from "../lib/router.svelte";
 
+  const entry = router.entry;
   let settings = $state<Settings | null>(null);
 
   let version = $state("");
@@ -77,7 +80,7 @@
   }
 </script>
 
-<div class="page">
+<div class="page" use:keepScroll={entry}>
   <h1>Settings</h1>
 
   {#if !settings}

@@ -11,6 +11,7 @@
   import { router } from "../lib/router.svelte";
   import { nextOffset } from "../lib/collections";
   import { run } from "../lib/actions";
+  import { rememberName } from "../lib/nowFrom";
   import { albumKind, bestImage, formatCount, imageFor, releaseYear } from "../lib/format";
   import TrackTable from "../components/TrackTable.svelte";
   import Card from "../components/Card.svelte";
@@ -36,9 +37,15 @@
   let top = $state<Track[] | null>(null);
   /** null while loading; "offline" when playback isn't connected; other strings are errors. */
   let topProblem = $state<string | null>(null);
-  let showAllTop = $state(false);
+  /** What was picked here, for coming back to this visit. */
+  interface Visit { showAllTop: boolean; group: Group }
+  const entry = router.entry;
+  const back = entry.kept.get("artist") as Visit | undefined;
+  $effect(() => { entry.kept.set("artist", { showAllTop, group } satisfies Visit); });
+
+  let showAllTop = $state(back?.showAllTop ?? false);
   let discography = $state<Record<Group, Paging<AlbumSummary> | null>>({ album: null, single: null, compilation: null });
-  let group = $state<Group>("album");
+  let group = $state<Group>(back?.group ?? "album");
   let loadingMore = $state(false);
   let generation = 0;
 
@@ -56,11 +63,10 @@
     error = null;
     top = null;
     topProblem = null;
-    showAllTop = false;
     discography = { album: null, single: null, compilation: null };
     loadingMore = false;
     catalogue.artist(current).then(
-      (a) => { if (mine()) { artist = a; likes.ensure([a.uri]); } },
+      (a) => { if (mine()) { artist = a; likes.ensure([a.uri]); rememberName(a.uri, a.name); } },
       (e) => { if (mine()) error = String(e).replace(/^Error: /, ""); },
     );
     catalogue.listeners(current).then((n) => { if (mine()) listeners = n; }, () => {});
@@ -127,7 +133,8 @@
   const following = $derived(artist ? likes.has(artist.uri) : false);
   const shownTop = $derived((top ?? []).slice(0, showAllTop ? 10 : 5));
   const topUris = $derived((top ?? []).map((t) => t.uri));
-  const isPlayingHere = $derived(player.state.playing && topUris.includes(player.state.trackUri ?? ""));
+  const isLoadedHere = $derived(!!artist && player.state.contextUri === artist.uri);
+  const isPlayingHere = $derived(player.state.playing && isLoadedHere);
   const groups = $derived(GROUPS.filter((g) => (discography[g.value]?.items.length ?? 0) > 0));
   const discLoaded = $derived(GROUPS.every((g) => discography[g.value] !== null));
   const releases = $derived(discography[group]?.items ?? []);
@@ -136,7 +143,7 @@
 
   function playArtist() {
     if (!artist) return;
-    run(isPlayingHere ? api.togglePlay() : api.playContext(artist.uri));
+    run(isLoadedHere ? api.togglePlay() : api.playContext(artist.uri));
   }
 
   function artistMenu(e: MouseEvent) {
@@ -202,7 +209,7 @@
           {:else}
             <div class="flush">
               <TrackTable tracks={shownTop} showHeader={false} showAlbum={false} showArtists={false} extra={playsColumn} regions
-                onplay={(t) => run(api.playTracks(topUris, t.uri))} ontoggle={() => run(api.togglePlay())} />
+                onplay={(t) => run(api.playTracks(topUris, t.uri, artist?.uri))} ontoggle={() => run(api.togglePlay())} />
             </div>
             {#if top.length > 5}
               <button class="see-more" onclick={() => (showAllTop = !showAllTop)}>{showAllTop ? "Show less" : "See more"}</button>
