@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { albumKind, copyrightLine, formatDuration, formatReleaseDate, formatTotalDuration, joinArtists, releaseYear } from "./format";
+import { albumKind, copyrightLine, formatDuration, formatReleaseDate, formatTotalDuration, joinArtists, releaseYear, spokenTime } from "./format";
 
 test("formatDuration", () => {
   expect(formatDuration(0)).toBe("0:00");
@@ -41,4 +41,10 @@ test("copyrightLine adds the right symbol once", () => {
   expect(copyrightLine({ text: "2026 Tidewater Records", type: "P" })).toBe("℗ 2026 Tidewater Records");
   expect(copyrightLine({ text: "© 2026 Tidewater", type: "C" })).toBe("© 2026 Tidewater");
   expect(copyrightLine({ text: "(P) 2026 Tidewater", type: "P" })).toBe("(P) 2026 Tidewater");
+});
+
+test("says times in words", () => {
+  expect(spokenTime(89_005)).toBe("1 minute 29 seconds");
+  expect(spokenTime(3_601_000)).toBe("1 hour 1 second");
+  expect(spokenTime(400)).toBe("0 seconds");
 });

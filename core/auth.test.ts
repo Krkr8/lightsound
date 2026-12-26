@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Auth, mapTokenError, METADATA_SCOPES, missingSdkScopes, needsRefresh, refreshToken, SCOPES } from "./auth";
+import { Auth, TOKEN_MS, mapTokenError, METADATA_SCOPES, missingSdkScopes, needsRefresh, refreshToken, SCOPES } from "./auth";
 import { authorizeUrl, parseCallback } from "./oauth";
 import type { Token, TokenKind, TokenStorage } from "./types";
 
@@ -104,6 +104,26 @@ describe("Auth", () => {
     expect(store.load("webapi")).toEqual({ access: "NEW", refresh: "R", expiresAt: 5600, scopes: ["s"] });
   });
 
+  it("a refresh that never answers ends, and the next caller starts a new one", async () => {
+    const limits = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms / 1000);
+      return c.signal;
+    });
+    const store = memoryStore();
+    store.save("webapi", { access: "old", refresh: "r", expiresAt: 0, scopes: [] });
+    let asked = 0;
+    const f = ((_url: string, init: RequestInit) =>
+      ++asked === 1
+        ? new Promise((_ok, fail) => init.signal!.addEventListener("abort", () => fail(init.signal!.reason)))
+        : Promise.resolve(json(200, { access_token: "new", refresh_token: "r2", expires_in: 3600 }))) as unknown as typeof fetch;
+    const auth = new Auth(store, () => "cid", f);
+    await expect(auth.accessToken("webapi")).rejects.toMatchObject({ code: "http" });
+    expect(await auth.accessToken("webapi")).toBe("new");
+    expect(limits).toHaveBeenCalledWith(TOKEN_MS);
+    expect(TOKEN_MS).toBe(30_000);
+    limits.mockRestore();
+  });
   it("refresh failure revokes once", async () => {
     const { auth, store } = setup(async () => json(400, { error: "invalid_grant" }));
     const cb = vi.fn();

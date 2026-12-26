@@ -63,6 +63,6 @@ describe("package.json guard", () => {
     for (const k of ["test", "check", "build", "dist", "postinstall"]) expect(pkg.scripts?.[k], k).toBeTruthy();
   });
   it("pins the castLabs electron build", () => {
-    expect(pkg.devDependencies?.electron).toBe("github:castlabs/electron-releases#v45.2.1+wvcus");
+    expect(pkg.devDependencies?.electron).toBe("github:castlabs/electron-releases#v45.5.0+wvcus");
   });
 });

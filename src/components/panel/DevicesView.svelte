@@ -18,12 +18,21 @@
 
   const load = latestOnly(
     () => api.devices(),
-    (d) => { devices = d; error = null; },
-    (e) => { error = String(e).replace(/^Error: /, ""); },
+    (d) => { devices = d; error = null; looking = false; },
+    (e) => { error = String(e).replace(/^Error: /, ""); looking = false; },
   );
+  /** Coming back to the window often means a phone was just picked up; each look is a Web API call, though. */
+  const AGAIN_MS = 5000;
+  let lookedAt = 0;
+  let looking = $state(false);
+  function look() {
+    lookedAt = Date.now();
+    looking = true;
+    load();
+  }
   onMount(() => {
     api.getSettings().then((s) => (ownName = s.device_name)).catch(() => {});
-    load();
+    look();
   });
 
   async function pick(d: Device) {
@@ -49,6 +58,8 @@
     { label: "What can I connect to?", url: "https://www.spotify.com/connect/" },
   ];
 </script>
+
+<svelte:window onfocus={() => { if (Date.now() - lookedAt > AGAIN_MS) look(); }} />
 
 <PanelHeader title="Connect" titleRegion="dev-title:text" closeRegion="dev-close" />
 <div class="body" use:overlayScroll>
@@ -82,8 +93,11 @@
         {/each}
       </ul>
     {:else}
-      <p class="hint">No other devices found. Open Spotify on your phone or speaker and it shows up here.</p>
+      <p class="hint">No other devices found. Open Spotify on your phone or speaker, then look again.</p>
     {/if}
+  {/if}
+  {#if devices || error}
+    <button class="again" disabled={looking} onclick={look}>{looking ? "Looking…" : "Look again"}</button>
   {/if}
   <div class="help">
     {#each help as h, i}
@@ -109,6 +123,12 @@
   .name { font-size: var(--fs-md); line-height: var(--lh-md); }
   .sub { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
   .hint { padding: 0 var(--sp-8); color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
+  .again {
+    align-self: flex-start; height: 32px; margin: var(--sp-8) var(--sp-8) 0; padding: 0 var(--sp-16); border-radius: var(--radius-pill);
+    background: var(--hover); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text);
+  }
+  .again:hover:not(:disabled) { background: var(--tinted); }
+  .again:disabled { opacity: 0.5; }
   .help { margin-top: auto; padding-top: var(--sp-16); }
   .link-row {
     width: 100%; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 8px 12px;

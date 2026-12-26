@@ -7,10 +7,13 @@
     oninput,
     disabled = false,
     knob = false,
+    says,
   }: {
     value: number; max: number; label: string; oncommit: (v: number) => void; oninput?: (v: number) => void; disabled?: boolean;
     /** Always show the white knob (the volume slider), not only on hover. */
     knob?: boolean;
+    /** The value in words, for screen readers. */
+    says?: (v: number) => string;
   } = $props();
 
   let dragging = $state(false);
@@ -25,6 +28,7 @@
   {max}
   step="any"
   aria-label={label}
+  aria-valuetext={says?.(shown)}
   {disabled}
   class:knob
   value={shown}

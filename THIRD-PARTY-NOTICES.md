@@ -8,7 +8,7 @@ text of each license is included in that component's source package.
 
 | Component | License | Notes |
 |---|---|---|
-| [castLabs Electron](https://github.com/castlabs/electron-releases) 45.2.1 | MIT (Electron), BSD-style (Chromium and its dependencies), castLabs' terms for the Widevine-enabled build | The app framework and browser engine. |
+| [castLabs Electron](https://github.com/castlabs/electron-releases) 45.5.0 | MIT (Electron), BSD-style (Chromium and its dependencies), castLabs' terms for the Widevine-enabled build | The app framework and browser engine. |
 | [Poppins](https://github.com/itfoundry/Poppins) font, via `@fontsource/poppins` | SIL Open Font License 1.1 | The interface font. |
 | [Lucide](https://lucide.dev) icons, via `@lucide/svelte` | ISC | Interface icons. |
 | [Svelte](https://svelte.dev) | MIT | Interface framework. |

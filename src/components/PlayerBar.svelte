@@ -19,7 +19,7 @@
   import FullScreen from "./FullScreen.svelte";
   import { controlsBlocked, engine } from "../lib/engine.svelte";
   import { WheelSteps, stepVolume } from "../lib/volumeWheel";
-  import { changeVolume, MAX_VOL, seekTo } from "../lib/playback";
+  import { changeVolume, MAX_VOL, sayPosition, sayVolume, seekTo } from "../lib/playback";
 
   const onerror = notify.show;
   const s = $derived(player.state);
@@ -120,7 +120,7 @@
     <div class="progress">
       <span class="time pos" data-region="player-position:text">{formatDuration(position)}</span>
       <div class="bar" data-region="player-progress">
-        <Slider value={position} max={s.durationMs} label="Change progress" disabled={blocked}
+        <Slider value={position} max={s.durationMs} label="Change progress" says={sayPosition} disabled={blocked}
           oncommit={seekTo} />
       </div>
       <span class="time" data-region="player-duration:text">{formatDuration(s.durationMs)}</span>
@@ -145,7 +145,7 @@
         {#if s.volume === 0}<VolumeX size={16} />{:else if s.volume < MAX_VOL / 3}<Volume size={16} />{:else if s.volume < (MAX_VOL * 2) / 3}<Volume1 size={16} />{:else}<Volume2 size={16} />{/if}
       </button>
       <!-- While dragging, this computer's volume follows; another device gets only the final one. -->
-      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" knob oncommit={changeVolume}
+      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" says={sayVolume} knob oncommit={changeVolume}
         oninput={(v) => { if (!s.device) changeVolume(v); }} /></div>
     </div>
     <button class="icon side full-btn" aria-label="Enter Full screen" disabled={!s.trackUri} onclick={() => (full = true)}>

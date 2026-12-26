@@ -46,3 +46,17 @@ test("shelves that failed (started offline) load the next time Home opens", asyn
   await settle();
   expect([s.history.length, s.topArtists.length, s.topTracks.length]).toEqual([1, 1, 1]);
 });
+
+test("the top lists are asked for again after 12 hours", async () => {
+  const s = new HomeStore();
+  s.load();
+  await settle();
+  vi.setSystemTime(Date.now() + 11 * 3_600_000);
+  s.load();
+  expect(api.topArtists).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(Date.now() + 2 * 3_600_000);
+  s.load();
+  await settle();
+  expect(api.topArtists).toHaveBeenCalledTimes(2);
+  expect(api.topTracks).toHaveBeenCalledTimes(2);
+});

@@ -2,9 +2,13 @@ import { api } from "./ipc";
 import { notify } from "./notify.svelte";
 import type { PlayerState } from "./ipc";
 import { player, positionAt } from "./player.svelte";
+import { spokenTime } from "./format";
 import { throttleLatest } from "./volumeWheel";
 
 export const MAX_VOL = 65535;
+/** The two sliders in words, for screen readers. */
+export const sayVolume = (v: number): string => `${Math.round((v / MAX_VOL) * 100)} percent`;
+export const sayPosition = (ms: number): string => `${spokenTime(ms)} of ${spokenTime(player.state.durationMs)}`;
 /** Another device is controlled through the Web API, where every call counts against the quota. */
 const interval = (here: number) => () => (player.state.device ? 500 : here);
 /** A seek this recent may not have reached the player yet, so the next step builds on it. */

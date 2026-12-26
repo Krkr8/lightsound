@@ -422,8 +422,8 @@ describe("budget", () => {
   }
   it("automatic library_contains is refused while rate-limited", async () => {
     const { ctx, f } = limited();
-    await expect(run(ctx, "library_contains", { uris: ["a"], automatic: true })).rejects.toMatch(/rate limiting/);
-    await expect(run(ctx, "queue", { automatic: true })).rejects.toMatch(/rate limiting/);
+    await expect(run(ctx, "library_contains", { uris: ["a"], automatic: true })).rejects.toMatch(/limiting requests/);
+    await expect(run(ctx, "queue", { automatic: true })).rejects.toMatch(/limiting requests/);
     expect(f).not.toHaveBeenCalled();
   });
   it("user library_contains still goes through while rate-limited", async () => {

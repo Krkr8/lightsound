@@ -1,7 +1,7 @@
-/** Permissions the app needs: Widevine (EME) anywhere, fullscreen only for our own page. */
+/** Permissions the app needs: Widevine (EME) anywhere, fullscreen and copying text only for our own page. */
 export function allowPermission(permission: string, requestingOrigin: string, appOrigin: string): boolean {
   if (permission === "mediaKeySystem") return true;
-  if (permission === "fullscreen") return requestingOrigin === appOrigin;
+  if (permission === "fullscreen" || permission === "clipboard-sanitized-write") return requestingOrigin === appOrigin;
   return false;
 }
 

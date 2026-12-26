@@ -1,3 +1,4 @@
+import { OFFLINE } from "../../core/webapi";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -8,7 +9,7 @@ vi.mock("./ipc", () => ({ api }));
 import { kept, listMark, saved, savedFirst } from "./saved";
 import { addPlays, HomeStore } from "./home.svelte";
 import { LikesStore, likes } from "./likes.svelte";
-import { LibraryStore } from "./library.svelte";
+import { LIBRARY_FRESH_MS, LibraryStore } from "./library.svelte";
 
 /** Stands in for IndexedDB, which Node doesn't have (the real one is checked in the preview). */
 const disk = new Map<string, { at: number; value: unknown }>();
@@ -41,7 +42,7 @@ describe("kept", () => {
   });
   test("an old answer beats no connection, but not a refusal", async () => {
     disk.set("k", { at: 0, value: "old" });
-    expect(await kept("k", 1, () => Promise.reject("Network error: offline"))).toBe("old");
+    expect(await kept("k", 1, () => Promise.reject(OFFLINE))).toBe("old");
     await expect(kept("k", 1, () => Promise.reject("Spotify returned 404"))).rejects.toBe("Spotify returned 404");
   });
 });
@@ -177,7 +178,7 @@ describe("library", () => {
   test("shows the library it knew when there is no connection", async () => {
     api.savedAlbums.mockResolvedValue(page([]));
     await started();
-    for (const f of Object.values(api)) f.mockRejectedValue("Network error: offline");
+    for (const f of Object.values(api)) f.mockRejectedValue(OFFLINE);
     const s = await started();
     expect(s.playlists).toEqual([{ id: "p" }]);
     expect(s.me).toEqual({ id: "me" });
@@ -193,4 +194,26 @@ describe("library", () => {
     await s.likedMark();
     expect(api.savedTracks).toHaveBeenCalledTimes(2);
   });
+});
+
+test("coming back to the window reads the library again only after a while", async () => {
+  api.myPlaylists.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50, next: null });
+  api.savedTracks.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 1, next: null });
+  api.savedAlbums.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50, next: null });
+  api.followedArtists.mockResolvedValue({ items: [], total: 0, next_after: null });
+  for (const f of [api.recentlyPlayed, api.topArtists, api.topTracks]) f.mockResolvedValue([]);
+  api.me.mockResolvedValue({ id: "me" });
+  const lib = new LibraryStore();
+  lib.freshen();
+  expect(api.myPlaylists).not.toHaveBeenCalled(); // the first load is the app's own
+  await lib.load();
+  lib.freshen();
+  vi.advanceTimersByTime(LIBRARY_FRESH_MS - 1);
+  lib.freshen();
+  await settle();
+  expect(api.myPlaylists).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1);
+  lib.freshen();
+  await settle();
+  expect(api.myPlaylists).toHaveBeenCalledTimes(2);
 });

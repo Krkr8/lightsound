@@ -1,5 +1,6 @@
 /** Thin client for the Spotify Web API (2026 Development Mode endpoint set). */
 import { Budget } from "./budget";
+import { limitMessage } from "./limitText";
 import * as m from "./models";
 import { OAuthError } from "./oauth";
 import { Recent } from "./recent";
@@ -10,8 +11,27 @@ const BASE = "https://api.spotify.com/v1";
 const LONG_LIMIT_SECS = 60;
 /** Pause before a read whose connection failed is tried again. */
 const RETRY_MS = 300;
+/** A connection can die without a word (after sleep, say): a request that takes longer than this has failed. */
+export const REQUEST_MS = 15_000;
+export const OFFLINE = "Couldn't reach Spotify. Check your internet connection.";
 
 export type ApiErrorKind = "unauthorized" | "rate-limited" | "http" | "network";
+
+/** What to tell the user about an error response; Spotify's own words are only used when they say more. */
+function explain(status: number, body: string): string {
+  if (status >= 500) return `Spotify has a problem right now (${status}). Try again in a moment.`;
+  let error: { message?: unknown; reason?: unknown } = {};
+  try {
+    error = (JSON.parse(body) as { error?: typeof error }).error ?? {};
+  } catch {
+    /* not JSON */
+  }
+  const said = typeof error.message === "string" ? error.message : "";
+  if (error.reason === "NO_ACTIVE_DEVICE") return "No Spotify device is active. Start a song here or open Spotify on another device.";
+  if (error.reason === "PREMIUM_REQUIRED") return "Spotify Premium is required for that.";
+  if (/restriction violated/i.test(said)) return "Spotify doesn't allow that right now.";
+  return said ? `Spotify said: ${said} (${status})` : `Spotify answered with an error (${status}).`;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -20,20 +40,23 @@ export class ApiError extends Error {
     readonly status?: number,
     /** Seconds Spotify asked us to wait (rate-limited only). */
     readonly retryAfter?: number,
+    /** What really happened, for the log. */
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
     this.name = "ApiError";
   }
   static unauthorized = () => new ApiError("unauthorized", "Not signed in to your Spotify library.");
-  static rateLimited = (secs: number) => new RateLimited(secs);
-  static http = (status: number, text: string) => new ApiError("http", `Spotify returned ${status}: ${text}`, status);
-  static network = (msg: string) => new ApiError("network", `Network error: ${msg}`);
+  static rateLimited = (secs: number, now?: number) => new RateLimited(secs, now);
+  static http = (status: number, body: string) => new ApiError("http", explain(status, body), status, undefined, body);
+  static unreadable = (cause: unknown) => new ApiError("http", "Spotify sent an answer LightSound couldn't read.", undefined, undefined, cause);
+  static network = (cause: unknown) => new ApiError("network", OFFLINE, undefined, undefined, cause);
 }
 
 /** A 429, or an automatic call refused while a long rate limit is in force. */
 export class RateLimited extends ApiError {
-  constructor(secs: number) {
-    super("rate-limited", `Spotify is rate limiting requests. Try again in ${secs} s.`, 429, secs);
+  constructor(secs: number, now = Date.now()) {
+    super("rate-limited", limitMessage(now + secs * 1000, now), 429, secs);
     this.name = "RateLimited";
   }
 }
@@ -124,7 +147,7 @@ export class WebApi {
   private async send(method: Method, path: string, body: unknown, o: Opts): Promise<string> {
     const automatic = o.automatic ?? false;
     const until = this.budget.blockedUntil;
-    if (automatic && until !== null) throw ApiError.rateLimited(Math.max(1, Math.ceil((until - this.now()) / 1000)));
+    if (automatic && until !== null) throw ApiError.rateLimited(Math.max(1, Math.ceil((until - this.now()) / 1000)), this.now());
     let access = await this.token(false);
     let refreshed = false;
     let waited = false;
@@ -138,9 +161,9 @@ export class WebApi {
       this.budget.record(automatic, this.now());
       let resp: Response;
       try {
-        resp = await this.f(`${this.base}${path}`, { method, headers, body: payload });
+        resp = await this.f(`${this.base}${path}`, { method, headers, body: payload, signal: AbortSignal.timeout(REQUEST_MS) });
       } catch (e) {
-        throw ApiError.network(e instanceof Error ? e.message : String(e));
+        throw ApiError.network(e);
       }
       const status = resp.status;
       if (status === 401 && !refreshed) {
@@ -151,17 +174,17 @@ export class WebApi {
         const raw = header !== null && /^\s*\d+\s*$/.test(header) ? Number(header) : null;
         if (raw !== null && raw > LONG_LIMIT_SECS) {
           this.budget.block(this.now() + raw * 1000);
-          throw ApiError.rateLimited(raw);
+          throw ApiError.rateLimited(raw, this.now());
         }
         const secs = retryAfterSecs(header);
-        if (waited) throw ApiError.rateLimited(secs);
+        if (waited) throw ApiError.rateLimited(secs, this.now());
         waited = true;
         await this.sleep(secs * 1000);
       } else if (resp.ok) {
         try {
           return await resp.text();
         } catch (e) {
-          throw ApiError.network(e instanceof Error ? e.message : String(e));
+          throw ApiError.network(e);
         }
       } else if (status === 401) {
         throw ApiError.unauthorized();
@@ -176,7 +199,7 @@ export class WebApi {
       return await this.auth.accessToken("webapi", force);
     } catch (e) {
       // Not signed in or revoked: sign in again. Anything else (offline, 5xx) is transient.
-      if (e instanceof OAuthError && e.code !== "revoked") throw ApiError.network(e.message);
+      if (e instanceof OAuthError && e.code !== "revoked") throw ApiError.network(e);
       throw ApiError.unauthorized();
     }
   }
@@ -197,7 +220,7 @@ export class WebApi {
     try {
       return JSON.parse(text);
     } catch (e) {
-      throw ApiError.http(200, `unexpected response: ${(e as Error).message}`);
+      throw ApiError.unreadable(e);
     }
   }
   private async run(method: Method, path: string, body: unknown, o: Opts): Promise<void> {
@@ -272,10 +295,10 @@ export class WebApi {
     return parts.flat();
   }
   async saveToLibrary(uris: string[], o: Opts = {}) {
-    for (const c of chunksOf40(uris)) await this.run("PUT", "/me/library", { uris: c }, o);
+    for (const c of chunksOf40(uris)) await this.run("PUT", `/me/library?uris=${encodeQuery(c.join(","))}`, undefined, o);
   }
   async removeFromLibrary(uris: string[], o: Opts = {}) {
-    for (const c of chunksOf40(uris)) await this.run("DELETE", "/me/library", { uris: c }, o);
+    for (const c of chunksOf40(uris)) await this.run("DELETE", `/me/library?uris=${encodeQuery(c.join(","))}`, undefined, o);
   }
 
   // ---- Player control. `device`: a Connect device id, or null for whichever is active ----
@@ -287,7 +310,7 @@ export class WebApi {
     try {
       return m.currentPlayback(JSON.parse(text));
     } catch (e) {
-      throw ApiError.http(200, `unexpected response: ${(e as Error).message}`);
+      throw ApiError.unreadable(e);
     }
   }
   playOn = (device: string | null, body?: unknown, o: Opts = {}) => this.run("PUT", withDevice("/me/player/play", device), body, o);
@@ -310,7 +333,7 @@ export class WebApi {
     try {
       return m.playlistSummary(JSON.parse(text));
     } catch (e) {
-      throw ApiError.http(201, `unexpected response: ${(e as Error).message}`);
+      throw ApiError.unreadable(e);
     }
   }
   /** Appends tracks to a playlist the user owns, 100 per request (the API's limit). */

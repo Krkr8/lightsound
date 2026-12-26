@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, events, type AuthStatus } from "./lib/ipc";
   import { player, emptyState } from "./lib/player.svelte";
   import { followSong, nextSecond } from "./lib/songClock";
@@ -13,7 +13,7 @@
   import { isSetUp } from "./lib/auth";
   import { notify } from "./lib/notify.svelte";
   import { startSdkSession } from "./lib/sdkSession";
-  import { rateLimitMessage } from "./lib/rateLimit";
+  import { limitMessage } from "../core/limitText";
   import { ui } from "./lib/ui.svelte";
   import ContextMenu from "./components/ContextMenu.svelte";
   import AddMenu from "./components/AddMenu.svelte";
@@ -85,7 +85,7 @@
         refreshStatus();
       }),
       events.onRateLimited((until) => {
-        if (until !== shownLimit) { shownLimit = until; showError(rateLimitMessage(until)); }
+        if (until !== shownLimit) { shownLimit = until; showError(limitMessage(until)); }
       }),
       events.onAuthRevoked(() => {
         showError("Your Spotify library access expired. Connect your library again.");
@@ -125,6 +125,10 @@
 
   $effect(() => {
     if (ready) library.load();
+  });
+
+  $effect(() => {
+    if (ready && page.visible) untrack(() => library.freshen());
   });
 
   // The Spotify player lives in this window while the app is set up (inside Electron only).

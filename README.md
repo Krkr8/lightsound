@@ -67,8 +67,9 @@ second sign-in (below) has to be done again.
 
 LightSound asks for one sign-in: your Spotify account, through your own Client ID. A second,
 optional sign-in, "artist and playlist details" in Settings, unlocks things Spotify's Web
-API doesn't return to apps in development mode: an artist's popular songs and monthly
-listeners, the songs in playlists you follow but don't own, and how often a song has been played. It uses the client ID of Spotify's own desktop app and
+API doesn't return to personal apps: an artist's popular songs and monthly
+listeners, how often a song has been played, and the few playlists it doesn't open to apps. (Since December 2026
+other people's playlists work without it.) It uses the client ID of Spotify's own desktop app and
 Spotify's internal endpoints, an unofficial path that Spotify may block or that its terms may
 not allow. Without it, the Artist page hides Popular, monthly listeners and play counts are left out, and those playlists say "Connect artist and
 playlist details in Settings to see this." Playback doesn't depend on it.

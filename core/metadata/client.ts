@@ -7,7 +7,7 @@
  * desktop Client ID). These calls don't touch the Web API, so they don't count against its
  * call budget.
  */
-import type { Image, Paging, Track } from "../models";
+import type { Image, Paging, PlaylistTrack, Track } from "../models";
 import { Recent } from "../recent";
 import { Message, joinBytes, writeField, writeUint } from "./proto";
 
@@ -24,6 +24,8 @@ const CONCURRENCY = 8;
 /** Followed playlists whose song order is kept for their later pages. */
 const PLAYLISTS_KEPT = 8;
 const TOP_TRACKS = 10;
+/** A request that takes longer has failed (its connection may have died without a word). */
+const REQUEST_MS = 15_000;
 
 export class MetadataError extends Error {
   constructor(readonly status: number) {
@@ -101,12 +103,17 @@ export function decodeTrack(buf: Uint8Array): Track {
   };
 }
 
-/** Track URIs of a playlist v2 response, in order; episodes and local files are dropped. */
-export function playlistUris(buf: Uint8Array): string[] {
+interface PlaylistSong { uri: string; added: string | null }
+
+/** Songs of a playlist v2 response, in order; episodes and local files are dropped. */
+export function playlistSongs(buf: Uint8Array): PlaylistSong[] {
   const contents = new Message(buf).message(5);
   return (contents?.messages(3) ?? [])
-    .map((item) => item.string(1) ?? "")
-    .filter((u) => TRACK_URI.test(u));
+    .map((item) => {
+      const ms = item.message(2)?.uint(2);
+      return { uri: item.string(1) ?? "", added: ms ? new Date(ms).toISOString() : null };
+    })
+    .filter((s) => TRACK_URI.test(s.uri));
 }
 
 /** A batch request for one kind of data about several URIs. */
@@ -164,7 +171,7 @@ export class MetadataClient {
   #refresh: { rejected: string; next: Promise<string> } | null = null;
   readonly #top = new Recent<Track[]>();
   readonly #listeners = new Recent<number | null>(200);
-  readonly #playlists = new Map<string, string[]>();
+  readonly #playlists = new Map<string, PlaylistSong[]>();
 
   constructor(private readonly opts: MetadataOptions) {
     this.f = opts.fetch ?? fetch;
@@ -173,7 +180,9 @@ export class MetadataClient {
   private async request(path: string, init: { method?: string; body?: Uint8Array<ArrayBuffer>; headers?: Record<string, string> } = {}): Promise<Response> {
     let token = await this.opts.token(false);
     for (let attempt = 0; ; attempt++) {
-      const res = await this.f(`${SPCLIENT}${path}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+      const res = await this.f(`${SPCLIENT}${path}`, {
+        ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(REQUEST_MS),
+      });
       if (res.status === 401 && attempt === 0) {
         if (this.#refresh?.rejected !== token) this.#refresh = { rejected: token, next: this.opts.token(true) };
         token = await this.#refresh.next;
@@ -214,11 +223,16 @@ export class MetadataClient {
 
   /** Songs in the order asked for; ones Spotify has nothing for are skipped. */
   private async tracks(gids: string[]): Promise<Track[]> {
+    return (await this.tracksOrNull(gids)).filter((t) => t !== null);
+  }
+
+  /** One entry per gid, null where Spotify has nothing. */
+  private async tracksOrNull(gids: string[]): Promise<(Track | null)[]> {
     const uris = gids.map((g) => `spotify:track:${gidToId(g)}`);
     try {
       const found = await this.batch(uris, TRACK_DETAILS);
-      const out = uris.flatMap((u) => (found.has(u) ? [decodeTrack(found.get(u)!)] : []));
-      if (out.length > 0) return out;
+      const out = uris.map((u) => (found.has(u) ? decodeTrack(found.get(u)!) : null));
+      if (out.some((t) => t !== null)) return out;
     } catch (e) {
       // The token is refused: asking song by song would be refused too.
       if (e instanceof MetadataError && e.status === 401) throw e;
@@ -242,10 +256,10 @@ export class MetadataClient {
   }
 
   /**
-   * Fallback for `tracks`. Looks tracks up 8 at a time; failed lookups are skipped and the order is kept. A 401 that
+   * Fallback for `tracksOrNull`. Looks tracks up 8 at a time; failed lookups stay null. A 401 that
    * survives a refresh stops the whole batch: the token is being refused, not one track.
    */
-  private async tracksByGid(gids: string[]): Promise<Track[]> {
+  private async tracksByGid(gids: string[]): Promise<(Track | null)[]> {
     const out: (Track | null)[] = new Array(gids.length).fill(null);
     let next = 0;
     let refused: MetadataError | null = null;
@@ -264,7 +278,7 @@ export class MetadataClient {
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, gids.length) }, worker));
     if (refused) throw refused;
-    return out.filter((t): t is Track => t !== null);
+    return out;
   }
 
   async artistTopTracks(id: string): Promise<Track[]> {
@@ -277,10 +291,10 @@ export class MetadataClient {
   }
 
   /** The playlist's songs, downloaded for the first page and reused for the later ones. */
-  private async playlist(id: string, offset: number): Promise<string[]> {
+  private async playlist(id: string, offset: number): Promise<PlaylistSong[]> {
     const kept = this.#playlists.get(id);
     if (offset > 0 && kept) return kept;
-    const all = playlistUris(await this.get(`/playlist/v2/playlist/${id}`));
+    const all = playlistSongs(await this.get(`/playlist/v2/playlist/${id}`));
     this.#playlists.delete(id);
     this.#playlists.set(id, all);
     if (this.#playlists.size > PLAYLISTS_KEPT) this.#playlists.delete(this.#playlists.keys().next().value!);
@@ -294,13 +308,14 @@ export class MetadataClient {
     this.#playlists.clear();
   }
 
-  async playlistTracks(id: string, offset: number, limit: number): Promise<Paging<Track>> {
+  async playlistTracks(id: string, offset: number, limit: number): Promise<Paging<PlaylistTrack>> {
     if (!ID.test(id)) throw new Error(`Invalid Spotify id: ${id}`);
     const all = await this.playlist(id, offset);
     const page = all.slice(offset, offset + limit);
     const end = offset + page.length;
+    const found = await this.tracksOrNull(page.map((s) => idToGid(s.uri.split(":")[2])));
     return {
-      items: await this.tracks(page.map((u) => idToGid(u.split(":")[2]))),
+      items: found.flatMap((t, i) => (t ? [{ ...t, added_at: page[i].added }] : [])),
       total: all.length,
       offset,
       limit,

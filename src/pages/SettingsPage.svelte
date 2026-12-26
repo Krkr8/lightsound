@@ -132,7 +132,7 @@
       <div class="row">
         <div class="text">
           <span class="row-label">Artist and playlist details</span>
-          <span class="desc">Popular songs, monthly listeners, play counts, and playlists you follow but don't own.</span>
+          <span class="desc">Popular songs, monthly listeners, play counts, and playlists Spotify doesn't open to other apps.</span>
         </div>
         <button class="outline" disabled={detailsConnected || connecting} onclick={connectDetails}>
           {detailsConnected ? "Connected" : connecting ? "Waiting for the browser…" : "Connect"}

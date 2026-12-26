@@ -66,7 +66,7 @@ describe("sampleList", () => {
       const load = page(range(0, 474).map((i) => song(i)), 50);
       const got = await sampleList(load, () => r);
       expect(load).toHaveBeenCalledTimes(2);
-      expect(got.length).toBeGreaterThan(50);
+      expect(got).toHaveLength(100); // also when the second one is the short last page
     }
   });
 });
