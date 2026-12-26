@@ -11,13 +11,17 @@ use sha2::{Digest as _, Sha256};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
 use tokio::sync::Notify;
+use tokio::task::JoinSet;
 
 use crate::tokens::{check_client_id, token_request, AuthError, Kind, PublicToken, Tokens};
 
 pub const AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
 pub const REDIRECT_PORT: u16 = 8989;
 const TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a connection may stay silent. Browsers open spare ones that never send anything.
+const SILENT: Duration = Duration::from_secs(5);
 const APP_NAME: &str = "LightSound";
 
 pub struct Pkce {
@@ -81,6 +85,39 @@ fn page(result: &Result<String, AuthError>) -> String {
     format!("<html><body style=\"font-family:sans-serif\">{body}</body></html>")
 }
 
+/// The request target of a connection's first line; None when it closes or stays silent.
+async fn request_target(stream: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::new();
+    let mut part = [0u8; 2048];
+    while !buf.contains(&b'\n') && buf.len() < 8192 {
+        match stream.read(&mut part).await {
+            Ok(n) if n > 0 => buf.extend_from_slice(&part[..n]),
+            _ => return None,
+        }
+    }
+    let text = String::from_utf8_lossy(&buf);
+    Some(text.lines().next()?.split_whitespace().nth(1).unwrap_or("").to_string())
+}
+
+/// Serves one connection. Some(result) when it was Spotify's redirect.
+async fn answer(mut stream: TcpStream, path: &str, state: &str) -> Option<Result<String, AuthError>> {
+    let target = tokio::time::timeout(SILENT, request_target(&mut stream)).await.ok()??;
+    if !target.split('?').next().unwrap_or("").starts_with(path) {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        return None;
+    }
+    let result = parse_callback(&target, state);
+    let body = page(&result);
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(body.as_bytes()).await;
+    let _ = stream.shutdown().await;
+    Some(result)
+}
+
 /// Listens on 127.0.0.1:`port` until the browser comes back to `path` with a code, `cancel`
 /// is notified, or `timeout` passes. `on_listening` runs once the port is bound, so the
 /// browser opens only when the redirect can land. The port is free again on return.
@@ -99,28 +136,22 @@ pub async fn wait_for_code(
             _ => AuthError::http(e),
         })?;
     on_listening();
+    // Each connection gets its own task, so a silent one doesn't keep the answer waiting.
     let accept = async {
+        let mut open = JoinSet::new();
         loop {
-            let (mut stream, _) = listener.accept().await.map_err(AuthError::http)?;
-            let mut buf = vec![0u8; 8192];
-            let n = stream.read(&mut buf).await.unwrap_or(0);
-            let text = String::from_utf8_lossy(&buf[..n]);
-            let target = text.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("");
-            let target_path = target.split('?').next().unwrap_or("");
-            if !target_path.starts_with(path) {
-                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
-                continue;
+            tokio::select! {
+                conn = listener.accept() => {
+                    let (stream, _) = conn.map_err(AuthError::http)?;
+                    let (path, state) = (path.to_string(), state.to_string());
+                    open.spawn(async move { answer(stream, &path, &state).await });
+                }
+                Some(done) = open.join_next() => {
+                    if let Ok(Some(result)) = done {
+                        return result;
+                    }
+                }
             }
-            let result = parse_callback(target, state);
-            let body = page(&result);
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(head.as_bytes()).await;
-            let _ = stream.write_all(body.as_bytes()).await;
-            let _ = stream.shutdown().await;
-            return result;
         }
     };
     tokio::select! {
@@ -307,6 +338,37 @@ mod tests {
         rx.await.unwrap();
         assert!(get(port, "/favicon.ico").await.starts_with("HTTP/1.1 404"));
         assert!(get(port, "/callback?code=XYZ&state=st").await.contains("Signed in."));
+        assert_eq!(waiter.await.unwrap().unwrap(), "XYZ");
+    }
+
+    #[tokio::test]
+    async fn a_silent_connection_does_not_block_the_answer() {
+        let port = free_port();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let waiter = tokio::spawn(async move {
+            wait_for_code(port, "/callback", "st", Duration::from_secs(3), &Notify::new(), || tx.send(()).unwrap()).await
+        });
+        rx.await.unwrap();
+        let silent = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(get(port, "/callback?code=XYZ&state=st").await.contains("Signed in."));
+        assert_eq!(waiter.await.unwrap().unwrap(), "XYZ");
+        drop(silent);
+    }
+
+    #[tokio::test]
+    async fn a_request_in_pieces_is_read_to_the_end_of_its_first_line() {
+        let port = free_port();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let waiter = tokio::spawn(async move {
+            wait_for_code(port, "/callback", "st", Duration::from_secs(3), &Notify::new(), || tx.send(()).unwrap()).await
+        });
+        rx.await.unwrap();
+        let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        s.write_all(b"GET /callback?code=XY").await.unwrap();
+        s.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        s.write_all(b"Z&state=st HTTP/1.1\r\n\r\n").await.unwrap();
         assert_eq!(waiter.await.unwrap().unwrap(), "XYZ");
     }
 
