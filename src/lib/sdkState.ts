@@ -1,3 +1,4 @@
+import { contextUri } from "../../core/models";
 import type { PlayerState, RepeatMode } from "./ipc";
 
 /** Spotify Web Playback SDK state, flattened (what the player page reports). */
@@ -9,6 +10,8 @@ export interface SdkState {
   shuffle: boolean;
   /** 0 off, 1 context, 2 track. */
   repeat_mode: number;
+  /** URI of what it plays from, as Spotify gives it. */
+  context: string | null;
   track: {
     uri: string;
     name: string;
@@ -24,7 +27,7 @@ export function sdkStateToPlayerState(s: SdkState, nowMs: number, volume: number
   if (!t) {
     return {
       trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
-      positionMs: 0, durationMs: 0, volume, shuffle: false, repeat: "off", updatedAtMs: nowMs, device: null,
+      positionMs: 0, durationMs: 0, volume, shuffle: false, repeat: "off", updatedAtMs: nowMs, device: null, contextUri: null,
     };
   }
   const album = t.album;
@@ -45,6 +48,7 @@ export function sdkStateToPlayerState(s: SdkState, nowMs: number, volume: number
     repeat: REPEAT[s.repeat_mode] ?? "off",
     updatedAtMs: nowMs,
     device: null,
+    contextUri: contextUri(s.context),
   };
 }
 
@@ -57,13 +61,15 @@ export function sliderGain(volume: number): number {
 export function flattenSdkState(raw: unknown): SdkState {
   const r = raw as {
     paused: boolean; position: number; duration: number; shuffle: boolean; repeat_mode: number;
+    context?: { uri?: string | null } | null;
     track_window?: { current_track?: SdkState["track"] };
   } | null;
-  if (!r) return { stopped: true, paused: true, position: 0, duration: 0, shuffle: false, repeat_mode: 0, track: null };
+  if (!r) return { stopped: true, paused: true, position: 0, duration: 0, shuffle: false, repeat_mode: 0, context: null, track: null };
   const t = r.track_window?.current_track;
   return {
     stopped: false, paused: r.paused, position: r.position, duration: r.duration, shuffle: r.shuffle,
     repeat_mode: r.repeat_mode,
+    context: r.context?.uri ?? null,
     track: t ? { uri: t.uri, name: t.name, artists: t.artists ?? [], album: t.album ?? null } : null,
   };
 }

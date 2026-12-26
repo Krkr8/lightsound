@@ -19,7 +19,7 @@ describe("nextPollDelay", () => {
 
 const blank = (o: Partial<PlayerState> = {}): PlayerState => ({
   trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
-  positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, ...o,
+  positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, contextUri: null, ...o,
 });
 const cp = (id: string, active = true) => ({
   device: { id, name: "Phone", type: "smartphone", is_active: active, volume_percent: 50 },
