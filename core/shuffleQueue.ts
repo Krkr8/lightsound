@@ -67,6 +67,7 @@ export async function sampleList(load: (offset: number) => Promise<Paging<Track>
   const size = first.limit || first.items.length;
   const others = first.next && size > 0 ? Math.ceil(first.total / size) - 1 : 0;
   if (others < 1) return first.items;
-  const other = await load((1 + Math.floor(random() * others)) * size);
+  // The last page can be short: a full one that ends with the list instead.
+  const other = await load(Math.min((1 + Math.floor(random() * others)) * size, first.total - size));
   return [...first.items, ...other.items];
 }
