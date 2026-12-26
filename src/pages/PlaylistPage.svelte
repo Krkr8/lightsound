@@ -1,10 +1,17 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import { router } from "../lib/router.svelte";
+  import { Ellipsis } from "@lucide/svelte";
   import { api, type Paging, type Playlist, type PlaylistTrack, type Track } from "../lib/ipc";
   import { DAY, isOffline, isTemporary, saved } from "../lib/saved";
+  import { isOwn, openEdit, openItemMenuAt, toggleSaved, type Item } from "../lib/itemMenu";
+  import type { MenuItem } from "../lib/menu.svelte";
+  import { notify } from "../lib/notify.svelte";
+  import { PlaylistEdit } from "../lib/playlistEdit";
+  import { noteRemoved, playlistKey, type KeptPlaylist } from "../lib/playlistSongs";
+  import SavedIcon from "../components/SavedIcon.svelte";
   import { player } from "../lib/player.svelte";
-  import { bestImage, formatTotalDuration } from "../lib/format";
+  import { bestImage, formatTotalDuration, plainText } from "../lib/format";
   import { library } from "../lib/library.svelte";
   import { rememberName } from "../lib/nowFrom";
   import { run } from "../lib/actions";
@@ -18,8 +25,7 @@
   /** The page mounts again for every visit, so `id` never changes. */
   let { id, onerror }: { id: string; onerror: (msg: string) => void } = $props();
 
-  /** The list as it was last time; `playlist.snapshot_id` tells whether it still is. */
-  interface KeptPlaylist { playlist: Playlist; page: Paging<PlaylistTrack> }
+  /** The list is kept as it was; `playlist.snapshot_id` tells next time whether it still is. */
   const KEEP_MS = 7 * DAY;
   /** What this visit had, for coming back to it. */
   interface Visit { playlist: Playlist; list: SongListSnapshot<PlaylistTrack>; sort: TrackSort; view: TrackView; query: string }
@@ -33,6 +39,8 @@
   /** Why the song list can't be shown, if it can't. */
   let restricted = $state<string | null>(null);
   let error = $state<string | null>(null);
+  /** The songs shown may not be those of the version in `playlist`: nothing is changed until they are. */
+  let stale = $state(!back);
   let open = true;
   onDestroy(() => { open = false; });
 
@@ -56,7 +64,10 @@
       }
     },
     (page) => {
-      if (page.offset === 0) firstPage = page;
+      if (page.offset === 0) {
+        firstPage = page;
+        stale = false;
+      }
       keep();
     },
   );
@@ -72,8 +83,8 @@
   let firstPage: Paging<PlaylistTrack> | null = null;
   function keep() {
     const page = list.whole() ?? firstPage;
-    if (!playlist?.snapshot_id || !firstPage?.items.length || !page) return;
-    void saved.put(`playlist ${id}`, { playlist, page } satisfies KeptPlaylist);
+    if (!playlist?.snapshot_id || !page?.items.length) return;
+    void saved.put(playlistKey(id), { playlist, page } satisfies KeptPlaylist);
   }
 
   /** Searching and sorting need every song; otherwise pages load while scrolling. */
@@ -88,7 +99,7 @@
     const asked = api.playlist(id);
     asked.catch(() => {});
     if (!back) {
-      const old = await saved.get<KeptPlaylist>(`playlist ${id}`);
+      const old = await saved.get<KeptPlaylist>(playlistKey(id));
       if (!open) return;
       if (old && Date.now() - old.at < KEEP_MS) {
         playlist = old.value.playlist;
@@ -99,14 +110,16 @@
     try {
       if (known) {
         // Later pages wait until it is known that what is shown still fits them.
+        stale = true;
         const check = asked.then((p) => {
-          if (p.snapshot_id && p.snapshot_id === known.snapshot_id) return;
+          if (p.snapshot_id && p.snapshot_id === known.snapshot_id) return void (stale = false);
           list.again();
           load();
         });
         list.hold(check);
       } else load();
       playlist = await asked;
+      library.edits.delete(id);
       if (!known) keep();
     } catch (e) {
       if (known && isOffline(e)) onerror(String(e));
@@ -119,6 +132,50 @@
   const uris = $derived(rows.filter((r) => !r.track.is_local).map((r) => r.track.uri));
   const dated = $derived(list.items.some((t) => t.added_at));
   const duration = $derived(list.items.reduce((sum, t) => sum + t.duration_ms, 0));
+
+  const own = $derived(!!playlist && isOwn(playlist));
+  /** A new name shows at once. */
+  const edited = $derived(library.edits.get(id) ?? playlist);
+  const name = $derived(edited?.name ?? "");
+  const item = $derived<Item | null>(playlist && { kind: "playlist", id, uri: playlist.uri, name, owner: playlist.owner });
+  const description = $derived(plainText(edited?.description ?? ""));
+  const inLibrary = $derived(library.playlists.some((p) => p.id === id));
+
+  const changes = new PlaylistEdit({
+    id: untrack(() => id),
+    list,
+    api,
+    snapshot: () => playlist?.snapshot_id ?? null,
+    changed(snapshot) {
+      if (playlist) playlist = { ...playlist, snapshot_id: snapshot };
+      firstPage = null;
+      if (list.complete) keep();
+      else if (all) load();
+    },
+    reload() {
+      stale = true;
+      list.again();
+      load();
+    },
+  });
+  /** Entries for songs of an own playlist. Spotify removes every copy of a song, so that is said before the click. */
+  function songMenu(songs: Track[]): MenuItem[] {
+    if (!own || stale) return [];
+    const uris = [...new Set(songs.map((t) => t.uri))];
+    const copies = list.items.filter((t) => uris.includes(t.uri)).length;
+    const what = uris.length > 1 ? `Remove ${copies} songs from this playlist` : copies > 1 ? `Remove from this playlist (all ${copies} copies)` : "Remove from this playlist";
+    return [{ label: what, action: () => remove(uris, copies) }];
+  }
+  async function remove(uris: string[], count: number) {
+    try {
+      await changes.remove(uris);
+      noteRemoved(id, uris);
+      notify.show(count === 1 ? `Removed from ${name}` : `Removed ${count} songs from ${name}`);
+    } catch (e) {
+      notify.error(e);
+    }
+  }
+  const move = (from: number, to: number) => run(changes.move(from, to));
 
   const isLoadedHere = $derived(!!playlist && player.state.contextUri === playlist.uri);
   const isPlayingHere = $derived(player.state.playing && isLoadedHere);
@@ -145,19 +202,31 @@
 {:else}
   <EntityPage
     kind="Playlist"
-    title={playlist?.name ?? ""}
+    title={name}
     image={bestImage(playlist?.images)}
     playing={isPlayingHere}
     canPlay={!!playlist}
     shuffle={player.state.shuffle}
     onplay={playAll}
     onshuffle={() => run(api.setShuffle(!player.state.shuffle))}
+    ontitle={own && item ? () => openEdit(item, description) : undefined}
     onnearend={() => { if (!restricted && !all && !list.error) list.more(); }}
   >
     {#snippet meta()}
-      {#if playlist?.description}<p class="desc">{playlist.description.replace(/<[^>]+>/g, "")}</p>{/if}
+      {#if description.trim()}<p class="desc">{description}</p>{/if}
       <strong>{playlist?.owner.display_name ?? playlist?.owner.id ?? ""}</strong>
       {#if list.total}<span>• {list.total} {list.total === 1 ? "song" : "songs"}{#if list.complete}, {formatTotalDuration(duration)}{/if}</span>{/if}
+    {/snippet}
+    {#snippet actions()}
+      {#if item}
+        {#if !own}
+          <button class="act" aria-label={inLibrary ? "Remove from Your Library" : "Save to Your Library"}
+            title={inLibrary ? "Remove from Your Library" : "Save to Your Library"} onclick={() => toggleSaved(item)}>
+            <SavedIcon saved={inLibrary} size={32} />
+          </button>
+        {/if}
+        <button class="act" aria-label="More options for {name}" onclick={(e) => openItemMenuAt(e.currentTarget, item)}><Ellipsis size={32} /></button>
+      {/if}
     {/snippet}
     {#snippet tools()}{#if !restricted}<TrackTools bind:sort bind:view bind:query />{/if}{/snippet}
     {#if restricted}
@@ -175,6 +244,8 @@
           showAdded={dated}
           {view}
           regions
+          {songMenu}
+          onmove={own && !all && !stale ? move : undefined}
           onplay={play}
           ontoggle={() => run(api.togglePlay())}
         />
@@ -186,6 +257,8 @@
 
 <style>
   .desc { margin: 0 0 4px; flex-basis: 100%; color: rgba(255, 255, 255, 0.7); font-size: var(--fs-sm); }
+  .act { display: grid; place-items: center; color: var(--text-2); }
+  .act:hover { color: var(--text); transform: scale(var(--hover-scale)); }
   .retry { text-decoration: underline; color: var(--text); }
   .note {
     margin: 0 var(--spacing); padding: 16px; max-width: 640px; border-radius: var(--radius); background: rgba(0, 0, 0, 0.25);

@@ -82,6 +82,18 @@ describe("SongList", () => {
     expect(load.mock.calls.at(-1)).toEqual([100]);
   });
 
+  it("goes on at the right place after songs were taken out", async () => {
+    const load = vi.fn(async (o: number) => pages(109)(o));
+    const l = new SongList(load);
+    await l.more();
+    const late = l.more();
+    l.edit(l.items.filter((n) => n !== 3 && n !== 4));
+    expect(await late).toBe(false);
+    expect([l.items.length, l.total, l.loading]).toEqual([48, 107, false]);
+    await l.more();
+    expect(load.mock.calls.at(-1)).toEqual([48]);
+  });
+
   it("a very long list is not kept whole", async () => {
     const l = new SongList(async (o) => pages(KEEP_WHOLE + 1, KEEP_WHOLE + 1)(o));
     await l.all();

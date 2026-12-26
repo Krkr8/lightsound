@@ -22,6 +22,8 @@ linux:
   target: [deb, rpm]
   icon: build/icons
   category: Audio
+  # Lets the desktop offer LightSound for spotify: links; Settings can make it the one that opens them.
+  mimeTypes: [x-scheme-handler/spotify]
   syncDesktopName: true
   packageCategory: sound
   maintainer: LightSound <noreply@users.noreply.github.com>

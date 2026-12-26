@@ -10,8 +10,10 @@ LightSound is an independent project. It is not made, endorsed or supported by S
 ## What it does
 
 - Your library: playlists, albums, artists and Liked Songs, with sorting, filtering and list or
-  grid views. Create playlists and add songs to them.
-- Search for songs, artists, albums and playlists.
+  grid views. Create, edit and delete playlists; add, remove and reorder their songs, also several
+  at once.
+- Search for songs, artists, albums and playlists, or paste a Spotify link into the search box.
+  On Linux, LightSound can also open `spotify:` links (Settings).
 - Monthly listeners on artist pages, and total plays per song.
 - Album, playlist and artist pages, a home page built from what you play, and a queue you can
   shuffle and drag into the order you want.

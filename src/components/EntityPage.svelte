@@ -35,6 +35,7 @@
     titleKind = "entity",
     round = false,
     metaRegion = "entity-meta",
+    ontitle,
   }: {
     kind: string;
     title: string;
@@ -62,6 +63,8 @@
     titleKind?: "entity" | "artist";
     round?: boolean;
     metaRegion?: string;
+    /** Clicking the title does this (own playlists: edit the details). */
+    ontitle?: () => void;
   } = $props();
 
   const entry = router.entry;
@@ -128,7 +131,9 @@
       </div>
       <div class="info">
         {#if kind}<span class="type" data-region="entity-type:text">{kind}</span>{/if}
-        <h1 data-region={titleKind === "artist" ? "artist-title" : "entity-title"} style:font-size="{titleSize}px">{title}</h1>
+        <h1 data-region={titleKind === "artist" ? "artist-title" : "entity-title"} style:font-size="{titleSize}px">
+          {#if ontitle}<button class="rename" title="Edit details" onclick={ontitle}>{title}</button>{:else}{title}{/if}
+        </h1>
         {#if meta}<div class="meta" data-region={metaRegion || undefined}>{@render meta()}</div>{/if}
       </div>
     </div>
@@ -193,6 +198,7 @@
   h1 {
     margin: 0 4px 0 0; font-weight: var(--fw-black); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .rename { max-width: 100%; font: inherit; color: inherit; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
   .meta {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin-top: var(--sp-8);
     min-height: 24px; font-size: var(--fs-md); color: rgba(255, 255, 255, 0.7);

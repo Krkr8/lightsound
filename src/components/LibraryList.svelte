@@ -6,6 +6,7 @@
   import { mergeLibrary, type LibraryItem } from "../lib/collections";
   import { searchLibrary, sortLibrary, type LibraryView } from "../lib/librarySort";
   import { imageFor } from "../lib/format";
+  import { openItemMenu } from "../lib/itemMenu";
   import { LIKED } from "../../core/models";
   import { player } from "../lib/player.svelte";
   import Cover from "./Cover.svelte";
@@ -33,7 +34,7 @@
   };
 
   const routeOf = (i: LibraryItem): Route => (i.id === "liked" ? { name: "liked" } : { name: i.kind, id: i.id });
-  const isActive = (r: Route) => JSON.stringify(r) === JSON.stringify(router.current);
+  const isActive = (r: Route) => r.name === router.current.name && ("id" in r ? r.id : null) === ("id" in router.current ? router.current.id : null);
   const typeOf = (i: LibraryItem) => i.subtitle.split(" • ")[0];
   const iconOnly = $derived(view === "rail" || view === "grid");
   const cardSize = $derived(view === "cards" ? 155 : 48);
@@ -63,6 +64,7 @@
         aria-label={iconOnly ? `${item.name}, ${item.subtitle}` : undefined}
         data-region={first ? (view === "cards" ? "libx-card" : "lib-row") : undefined}
         onclick={() => { ui.libExpanded = false; router.go(route); }}
+        oncontextmenu={(e) => openItemMenu(e, item)}
       >
         {#if view !== "compact"}
           <span class="art" class:round data-region={first ? (view === "cards" ? "libx-card-image" : "lib-row-image") : undefined}>

@@ -16,6 +16,9 @@
   let settings = $state<Settings | null>(null);
 
   let version = $state("");
+  /** Whether the desktop opens Spotify links here; null where that can't be chosen. */
+  let opensLinks = $state<boolean | null>(null);
+  onMount(() => { api.opensLinks().then((v) => (opensLinks = v), () => {}); });
 
   // Device name: what Spotify's device list calls this computer.
   let deviceDraft = $state("");
@@ -129,6 +132,24 @@
         </div>
       </div>
     </section>
+
+    {#if opensLinks !== null}
+      <section aria-labelledby="links">
+        <h2 id="links">Links</h2>
+        <div class="row">
+          <div class="text">
+            <span class="row-label">Open Spotify links in {APP_NAME}</span>
+            <span class="desc" role="status">
+              {#if opensLinks}Links that start with spotify: open here. To change that, choose another app in your desktop's settings.
+              {:else}Links that start with spotify: open in another app, or not at all.{/if}
+            </span>
+          </div>
+          <button class="outline" disabled={opensLinks} onclick={() => api.openLinksHere().then((v) => (opensLinks = v), notify.error)}>
+            {opensLinks ? "On" : "Turn on"}
+          </button>
+        </div>
+      </section>
+    {/if}
 
     <section aria-labelledby="account">
       <h2 id="account">Account</h2>

@@ -98,8 +98,14 @@ export class Page {
     for (const end = Date.now() + PATIENCE; Date.now() < end; await pause(25)) {
       const v = await this.eval(fn, ...args).catch(() => null);
       if (v) return v as NonNullable<Awaited<R>>;
+      this.#broken(what);
     }
-    throw new Error(`Waited too long for ${what}.${this.errors.length ? `\nErrors: ${this.errors.join("\n")}` : ""}`);
+    throw new Error(`Waited too long for ${what}.`);
+  }
+
+  /** Nothing more will come of a page with an error in it. */
+  #broken(what: string): void {
+    if (this.errors.length) throw new Error(`The page has an error (while waiting for ${what}):\n${this.errors.join("\n")}`);
   }
 
   #all(t: Target): string {
@@ -113,8 +119,11 @@ export class Page {
   attr = (t: Target, name: string): Promise<string | null> => this.#run(`${this.#all(t)}[0]?.getAttribute(${JSON.stringify(name)}) ?? null`);
 
   async see(t: Target): Promise<void> {
-    for (const end = Date.now() + PATIENCE; Date.now() < end; await pause(25)) if (await this.count(t)) return;
-    throw new Error(`Waited too long to see ${JSON.stringify(t)}.${this.errors.length ? `\nErrors: ${this.errors.join("\n")}` : ""}`);
+    for (const end = Date.now() + PATIENCE; Date.now() < end; await pause(25)) {
+      if (await this.count(t)) return;
+      this.#broken(JSON.stringify(t));
+    }
+    throw new Error(`Waited too long to see ${JSON.stringify(t)}.`);
   }
   async gone(t: Target): Promise<void> {
     for (const end = Date.now() + PATIENCE; Date.now() < end; await pause(25)) if (!(await this.count(t))) return;

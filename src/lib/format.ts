@@ -88,3 +88,13 @@ export function copyrightLine(c: { text: string; type: string }): string {
   if (/^(©|℗|\(c\)|\(p\))/i.test(text)) return text;
   return `${c.type.toUpperCase() === "P" ? "℗" : "©"} ${text}`;
 }
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** A playlist description as text: Spotify sends it as HTML ("Rock &amp; <a …>Roll</a>"). */
+export function plainText(html: string): string {
+  return html.replace(/<[^>]+>/g, "").replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi, (all, hex, dec, name) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? all;
+    const code = parseInt(hex ?? dec, hex ? 16 : 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
+}

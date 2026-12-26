@@ -6,6 +6,7 @@
   import { recentAlbums } from "../lib/collections";
   import { imageFor, joinArtists } from "../lib/format";
   import { openSongMenu, playInAlbum, run } from "../lib/actions";
+  import { albumItem, artistItem } from "../lib/itemMenu";
   import { overlayScroll } from "../lib/scrollbar";
   import Card from "../components/Card.svelte";
   import CardGrid from "../components/CardGrid.svelte";
@@ -24,12 +25,14 @@
     {#if id === "recent"}
       {#each recentAlbums(home.history, 50) as al (al.uri)}
         <Card title={al.name} subtitle="Album" image={imageFor(al.images, 200)}
-          onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
+          onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))}
+          item={albumItem(al)} />
       {/each}
     {:else if id === "artists"}
       {#each home.topArtists as a (a.id)}
         <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
-          onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
+          onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}
+          item={artistItem(a)} />
       {/each}
     {:else}
       {#each home.topTracks as t (t.uri)}

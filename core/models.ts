@@ -29,7 +29,8 @@ export interface Track {
   is_local: boolean;
 }
 /** A song in a playlist, with when it was put there (null where Spotify doesn't say). */
-export type PlaylistTrack = Track & { added_at: string | null };
+/** `position`: its place in the playlist, counting entries that can't be shown (removed songs). */
+export type PlaylistTrack = Track & { added_at: string | null; position: number };
 export interface Paging<T> { items: T[]; total: number; offset: number; limit: number; next: string | null }
 export interface UserRef { id: string; display_name: string | null; uri: string | null }
 export interface UserProfile { id: string; display_name: string | null; images: Image[] }
@@ -189,9 +190,9 @@ export const playlistItem = (v: unknown): PlaylistItem => {
   return { added_at: optStr(o.added_at), item: o.item ?? o.track ?? null };
 };
 /** The item as a track; null for removed items and podcast episodes. */
-export const playlistItemTrack = (p: PlaylistItem): PlaylistTrack | null => {
+export const playlistItemTrack = (p: PlaylistItem, position: number): PlaylistTrack | null => {
   const t = trackFromValue(p.item);
-  return t && { ...t, added_at: p.added_at };
+  return t && { ...t, added_at: p.added_at, position };
 };
 export const playlist = (v: unknown): Playlist => {
   const o = obj(v);

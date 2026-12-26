@@ -23,6 +23,7 @@ import { Updater, inertBackend } from "../core/updater";
 import { canElevate, electronUpdaterBackend } from "./updater-backend";
 import { createTray, showWindow } from "./tray";
 import { migrateFromLegacy, type MigrateIo } from "./migrate";
+import { DesktopLinks } from "./links";
 
 app.setPath("userData", join(homedir(), ".config", "lightsound"));
 
@@ -88,6 +89,7 @@ if (process.env.LIGHTSOUND_LOG_BUDGET) {
   setInterval(() => console.log("BUDGET", JSON.stringify({ at: new Date().toISOString(), ...budget.perHour() })), 60_000).unref();
 }
 const api = new WebApi(auth, { budget });
+const links = new DesktopLinks(process.argv);
 const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
 
 const poller = new Poller({ api, runtime, emit, budget });
@@ -117,6 +119,7 @@ const ctx: Ctx = {
       app.quit();
     }, 800);
   },
+  links: app.isPackaged ? links : undefined,
   updater: new Updater({
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -262,8 +265,9 @@ async function createWindow(): Promise<void> {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_e, argv) => {
     showWindow(win);
+    if (links.given(argv)) emit("open-link", null);
   });
   // Hidden-to-tray is not "closed"; a real close (setting off, or quitting) ends the app.
   app.on("window-all-closed", () => app.quit());

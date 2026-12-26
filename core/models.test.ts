@@ -18,20 +18,20 @@ describe("models", () => {
   });
   it("parses the 2026 playlist", () => {
     const p = m.playlist(fx("playlist.json"));
-    const t = m.playlistItemTrack(p.items!.items[0])!;
+    const t = m.playlistItemTrack(p.items!.items[0], 0)!;
     expect(t.name).toBe("Harbor Lights");
     expect(t.album!.name).toBe("Low Tide Radio");
   });
   it("playlist items skip null and episodes", () => {
     const p = m.paging(fx("playlist_items.json"), m.playlistItem);
-    const tracks = p.items.map(m.playlistItemTrack).filter((t) => t !== null);
+    const tracks = p.items.map((x, i) => m.playlistItemTrack(x, i)).filter((t) => t !== null);
     expect(tracks).toHaveLength(2);
     expect(tracks[0]!.explicit).toBe(true);
   });
   it("a local track has no id", () => {
     const p = m.paging(fx("playlist_items.json"), m.playlistItem);
-    const local = m.playlistItemTrack(p.items[3])!;
-    expect(m.playlistItemTrack(p.items[0])!.added_at).toBe(p.items[0].added_at);
+    const local = m.playlistItemTrack(p.items[3], 1)!;
+    expect(m.playlistItemTrack(p.items[0], 7)).toMatchObject({ added_at: p.items[0].added_at, position: 7 });
     expect(local.is_local).toBe(true);
     expect(local.id).toBeNull();
     expect(local.artists[0].uri).toBeNull();

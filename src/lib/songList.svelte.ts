@@ -101,6 +101,19 @@ export class SongList<T> {
     }
   }
 
+  /**
+   * The list after a change made here, so it needn't be loaded again. Pages on their way are
+   * dropped: their offsets are from before.
+   */
+  edit(items: T[]): void {
+    const gone = this.items.length - items.length;
+    const next = this.#next;
+    this.again();
+    this.#next = next && next - gone;
+    this.items = items;
+    if (this.total !== null) this.total -= gone;
+  }
+
   #all: Promise<void> | null = null;
   /** Loads every page that is left. Stops at the first that fails, or when `wanted` says no. */
   all(wanted: () => boolean = () => true): Promise<void> {

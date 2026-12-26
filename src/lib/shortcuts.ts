@@ -86,21 +86,31 @@ export function matchShortcut(e: KeyInput, isMac: boolean): ShortcutAction | nul
   return null;
 }
 
+/** Keys of a song list that has the focus (TrackTable.svelte handles them). */
+const IN_LISTS: [label: string, ...keys: string[][]][] = [
+  ["Next or previous song", ["↓"], ["↑"]],
+  ["Play the song", ["Enter"]],
+  ["Pick several songs", ["Shift", "↓"], ["Shift", "↑"]],
+  ["Pick all songs", ["Ctrl", "A"]],
+  ["Move a song in your playlist", ["Alt", "↓"], ["Alt", "↑"]],
+];
+
 /** For the help dialog: sections in the reference's order, one row per action. */
-export const SHORTCUT_SECTIONS: { title: string; items: { action: ShortcutAction; label: string; keys: string[][] }[] }[] = (() => {
+export const SHORTCUT_SECTIONS: { title: string; items: { action: ShortcutAction | null; label: string; keys: string[][] }[] }[] = (() => {
   const sections: [string, ShortcutAction[]][] = [
     ["Basic", ["search", "help", "preferences"]],
     ["Playback", ["playPause", "like", "shuffle", "repeat", "previous", "next", "seekBack", "seekForward", "volumeUp", "volumeDown"]],
     ["Navigation", ["back", "forward", "home", "liked", "nowPlaying", "queue", "library", "libraryPlaylists", "libraryArtists", "libraryAlbums"]],
     ["Layout", ["toggleLeft", "toggleRight"]],
   ];
-  return sections.map(([title, actions]) => ({
+  const listed = sections.map(([title, actions]) => ({
     title,
     items: actions.map((action) => {
       const bs = BINDINGS.filter((b) => b.action === action);
-      return { action, label: bs[0].label, keys: bs.map((b) => b.keys) };
+      return { action: action as ShortcutAction | null, label: bs[0].label, keys: bs.map((b) => b.keys) };
     }),
   }));
+  return [...listed, { title: "Song lists", items: IN_LISTS.map(([label, ...keys]) => ({ action: null, label, keys })) }];
 })();
 
 const CONTROL = "input, button, a[href], [role=button], [role=slider], [role=menuitem], [role=tab], [role=option], [role=checkbox], [role=switch], select, summary";

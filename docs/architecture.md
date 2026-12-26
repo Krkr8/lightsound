@@ -47,6 +47,9 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `core/shuffleQueue.ts` | The same without the optional sign-in: the upcoming songs are started again as one list. |
 | `core/playList.ts`, `core/runtime.ts` | Lists of songs too long for one request, and which page a list was started from. |
 | `src/lib/songList.svelte.ts` | A list that Spotify hands out page by page (Liked Songs, a playlist). |
+| `src/lib/playlistEdit.ts` | Changes to an own playlist, shown at once and sent one after the other. |
+| `src/lib/itemMenu.ts`, `src/lib/actions.ts` | The menus of albums, artists, playlists and songs, and what their entries do. |
+| `core/links.ts`, `electron/links.ts` | Reads Spotify links; `spotify:` links from the Linux desktop. |
 | `src/lib/router.svelte.ts` | Pages visited, each with its scroll position and loaded data, for Back. |
 | `src/lib/saved.ts` | Spotify's last answers, kept in the page's IndexedDB so pages open at once. |
 | `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists, total plays, monthly listeners. |
@@ -208,6 +211,14 @@ Playlists and Liked Songs are downloaded in full again after 7 days in any case.
 connecting your library again, deletes everything kept. Raise `FORMAT` in `saved.ts` when the
 shape of something kept changes. While the app runs, `core/recent.ts` also remembers albums,
 artists and later pages of releases for 30 minutes.
+
+### Changing playlists
+
+Spotify takes songs out of a playlist by their address and removes every copy of a song, even when
+the request names one position; the menu says so before the click. A song is moved by its position,
+which counts entries the page can't show, such as songs Spotify has removed, so each song carries
+its own position. Every change names the version of the playlist it was made on (`snapshot_id`) and
+returns the next one. If one fails, the list is read again and the changes after it are dropped.
 
 ## The queue
 

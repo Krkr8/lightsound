@@ -3,10 +3,10 @@
 // Query flags: ?onboarding (first-run screens), ?offline (calls that need the optional artist and
 // playlist details sign-in fail, as before it's done), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency), ?fast (hardly any, for the page tests),
 // ?engine=starting|error (player engine not ready), ?reconnect (library token predates the player),
-// ?saved=1 (keeps answers between reloads like the app; another number changes the playlists), ?moveFails (songs in the queue can't be moved), ?pageFails=100 (that page of Liked Songs fails once), ?noUpdate (already on the latest version), ?updateFails (the install step fails).
+// ?saved=1 (keeps answers between reloads like the app; another number changes the playlists), ?moveFails (songs in the queue can't be moved), ?pageFails=100 (that page of Liked Songs fails once), ?copies (a playlist with a song twice), ?editFails (songs can't be removed or moved), ?noUpdate (already on the latest version), ?updateFails (the install step fails).
 import { installMockTransport } from "../lib/transport";
 import type {
-  Album, EngineStatus, Settings, AlbumSummary, Artist, Device, Paging, PlayerState, PlayHistory, PlaylistSummary, SavedAlbum, SavedTrack, SearchType, Track,
+  Album, EngineStatus, Settings, AlbumSummary, Artist, Device, Paging, PlayerState, PlayHistory, PlaylistSummary, PlaylistTrack, SavedAlbum, SavedTrack, SearchType, Track,
 } from "../lib/ipc";
 
 import { saved as store } from "../lib/saved";
@@ -22,6 +22,9 @@ const emptyAccount = params.has("empty");
 const latency = params.has("slow") ? 1500 : params.has("fast") ? 8 : 120;
 let needsReconnect = params.has("reconnect");
 let loggedOut = false;
+let opensLinks = false;
+/** `?link=spotify:…`: the app was started by opening that link. */
+let givenLink = params.get("link");
 let failingPage = params.has("pageFails") ? Number(params.get("pageFails")) : null;
 const engineStatus: EngineStatus = ({
   starting: { state: "starting" },
@@ -123,9 +126,24 @@ const playlists: PlaylistSummary[] = emptyAccount ? [] : playlistNames.map((name
 const day = 86_400_000;
 // With ?saved the data must be the same after a reload.
 const clock = params.has("saved") ? Math.floor(Date.now() / day) * day : Date.now();
-const playlistTracks = (i: number) => Array.from({ length: 14 + i * 3 }, (_, n) => ({
+const contents = playlists.map((_, i) => Array.from({ length: 14 + i * 3 }, (_, n) => ({
   ...allTracks[(i * 11 + n * 3) % allTracks.length], added_at: new Date(clock - ((n * 7) % 23) * day * 1.5).toISOString(),
-}));
+})));
+// `?copies`: "Night drive" has its first song twice.
+if (params.has("copies")) contents[0].splice(5, 0, contents[0][0]);
+/** Playlists taken out of the library; they can still be opened. */
+const removed = new Set<string>();
+const versions = new Map<string, number>();
+const playlistAt = (id: string) => Math.max(0, playlists.findIndex((p) => p.id === id));
+const playlistTracks = (i: number): PlaylistTrack[] => (contents[i] ?? []).map((t, position) => ({ ...t, position }));
+/** Something in it changed: it gets a new version, as at Spotify. */
+function changed(id: string): string {
+  versions.set(id, (versions.get(id) ?? 0) + 1);
+  const p = playlists[playlistAt(id)];
+  if (p.items) p.items = { total: contents[playlistAt(id)].length };
+  return snapshot(id);
+}
+const snapshot = (id: string) => `s${params.get("saved")}-${versions.get(id) ?? 0}`;
 
 const likedPool = allTracks.filter((_, i) => i % 3 !== 1);
 // `?liked=3000` makes Liked Songs that long, for checking long lists (scrolling, numbering, loading more).
@@ -226,14 +244,17 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       devices = devices.map((d) => (d.id === "dev-self" ? { ...d, name: name || "LightSound" } : d));
       return settings;
     }
+    case "take_link": { const l = givenLink; givenLink = null; return l; }
+    case "opens_links": return opensLinks;
+    case "open_links_here": return (opensLinks = true);
     case "restart_app": location.reload(); return null;
     case "log_out": loggedOut = true; return null;
     case "me": return { id: "me", display_name: "Alex Rivera", images: [] };
-    case "my_playlists": return page(playlists, offset, 50);
+    case "my_playlists": return page(playlists.filter((p) => !removed.has(p.uri)), offset, 50);
     case "playlist": {
       const i = playlists.findIndex((p) => p.id === id);
       const p = playlists[Math.max(0, i)];
-      return { ...p, snapshot_id: `s${params.get("saved")}`, items: p.items ? { ...page(playlistTracks(i), 0, 100) } : null };
+      return { ...p, snapshot_id: snapshot(p.id), items: p.items ? { ...page(playlistTracks(i), 0, 100) } : null };
     }
     case "playlist_tracks": {
       const i = Math.max(0, playlists.findIndex((p) => p.id === id));
@@ -302,11 +323,31 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       const pl: PlaylistSummary = { id: `new${playlists.length}`, name: args.name as string, uri: `spotify:playlist:new${playlists.length}`,
         description: "", images: [], owner: { id: "me", display_name: "Alex Rivera", uri: "spotify:user:me" }, items: { total: 0 } };
       playlists.unshift(pl);
+      contents.unshift([]);
       return pl;
     }
-    case "add_to_playlist": return null;
-    case "save_to_library": (args.uris as string[]).forEach((u) => saved.add(u)); return null;
-    case "remove_from_library": (args.uris as string[]).forEach((u) => saved.delete(u)); return null;
+    case "add_to_playlist": {
+      const pl = String(args.playlistId);
+      contents[playlistAt(pl)].push(...tracksOf(args.uris).map((t) => ({ ...t, added_at: new Date().toISOString() })));
+      return changed(pl);
+    }
+    case "edit_playlist": Object.assign(playlists[playlistAt(id)], { name: args.name, description: args.description }); changed(id); return null;
+    case "remove_from_playlist": {
+      if (params.has("editFails")) throw "Couldn't reach Spotify. Check your internet connection.";
+      const i = playlistAt(id);
+      contents[i] = contents[i].filter((t) => !(args.uris as string[]).includes(t.uri));
+      return changed(id);
+    }
+    case "move_in_playlist": {
+      if (params.has("editFails")) throw "Couldn't reach Spotify. Check your internet connection.";
+      const songs = contents[playlistAt(id)];
+      songs.splice(args.to as number, 0, ...songs.splice(args.from as number, 1));
+      return changed(id);
+    }
+    // Real ids are 22 characters long: any of those is the fourth song.
+    case "track": return allTracks.find((t) => t.id === id) ?? allTracks[3];
+    case "save_to_library": (args.uris as string[]).forEach((u) => { saved.add(u); removed.delete(u); }); return null;
+    case "remove_from_library": (args.uris as string[]).forEach((u) => { saved.delete(u); removed.add(u); }); return null;
     case "play_tracks": playList(tracksOf(args.uris), args.startUri as string | null, args.from as string | null); return null;
     case "play_liked": playList(liked.filter((s) => saved.has(s.track.uri)).map((s) => s.track), args.startUri as string | null, LIKED); return null;
     case "play_context": {

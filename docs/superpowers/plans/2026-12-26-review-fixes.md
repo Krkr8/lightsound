@@ -203,26 +203,26 @@ drop `kept`.
 (`DELETE /playlists/{id}/items`, body `{ items: [{ uri }], snapshot_id }`, 100 at a time) and
 `move_in_playlist { id, from, to, snapshotId }` (`PUT /playlists/{id}/items`); the last two return the new snapshot id.
 
-- [ ] Tests for paths, bodies and chunks.
-- [ ] Checked with a real account on 2026-12-26: all three work. Removing a song takes out every copy of it, also when
+- [x] Tests for paths, bodies and chunks.
+- [x] Checked with a real account on 2026-12-26: all three work. Removing a song takes out every copy of it, also when
   `positions` names one. An empty description is ignored; a single space clears it.
 
 ### Task 3.2: The playlist page [m-playlists, m-follow]
 
 **Files:** `src/pages/PlaylistPage.svelte`, `src/components/EditPlaylistDialog.svelte` (new), `src/lib/playlistEdit.svelte.ts` (new), `src/lib/library.svelte.ts`, `src/lib/songList.svelte.ts`.
 
-- [ ] Own playlists: "…" with Edit details, Copy link, Delete (asks first). Clicking the title opens the same dialog.
-- [ ] Other people's: the save button of the album page.
-- [ ] A song's menu gets "Remove from this playlist". When the song is in the list more than once, the entry says so before
+- [x] Own playlists: "…" with Edit details, Copy link, Delete (asks first). Clicking the title opens the same dialog.
+- [x] Other people's: the save button of the album page.
+- [x] A song's menu gets "Remove from this playlist". When the song is in the list more than once, the entry says so before
   the click: "Remove from this playlist (all 2 copies)".
-- [ ] Songs can be dragged into another place while the order is "Custom order" and nothing is searched for; Alt+ArrowUp/Down does the same.
+- [x] Songs can be dragged into another place while the order is "Custom order" and nothing is searched for; Alt+ArrowUp/Down does the same.
 
 ### Task 3.3: Song menu and picker [m-add]
 
 **Files:** `src/lib/actions.ts`, `src/lib/addMenu.svelte.ts`, `src/components/AddMenu.svelte`.
 
-- [ ] "Add to playlist…" for every song, liked or not. The picker's "Liked Songs" row shows whether it is liked.
-- [ ] Own playlists whose songs are known and that hold the song say "Already added"; a click asks before adding again.
+- [x] "Add to playlist…" for every song, liked or not. The picker's "Liked Songs" row shows whether it is liked.
+- [x] Own playlists whose songs are known and that hold the song say "Already added"; a click asks before adding again.
 
 ### Task 3.4: Menus for everything else, and links [m-menus, m-links]
 
@@ -231,9 +231,9 @@ drop `kept`.
 **Produces:** `parseLink(text: string): { kind: "track" | "album" | "artist" | "playlist"; id: string } | null`;
 `webLink(uri: string): string`.
 
-- [ ] Albums, artists and playlists: Play, Add to queue (albums and playlists up to 50 songs), Save or Remove, Copy link. Songs get Copy link.
-- [ ] A Spotify link pasted into the search box opens what it points to.
-- [ ] Linux: "Open Spotify links in LightSound" in Settings; links reach the running app. Windows isn't part of this.
+- [x] Albums, artists and playlists: Play, Add to queue (albums and playlists up to 50 songs), Save or Remove, Copy link. Songs get Copy link.
+- [x] A Spotify link pasted into the search box opens what it points to.
+- [x] Linux: "Open Spotify links in LightSound" in Settings; links reach the running app. Windows isn't part of this.
 
 ### Task 3.5: Several songs at once [m-select]
 
@@ -241,7 +241,7 @@ drop `kept`.
 
 **Produces:** `select(sel: Selection, i: number, keys: { ctrl: boolean; shift: boolean }): Selection`.
 
-- [ ] Ctrl and Shift click, Ctrl+A, Escape. The menu then works on all of them: queue (up to 50), playlist, like, remove.
+- [x] Ctrl and Shift click, Ctrl+A, Escape. The menu then works on all of them: queue (up to 50), playlist, like, remove.
 
 ---
 

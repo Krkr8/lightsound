@@ -182,6 +182,33 @@ describe("requests", () => {
     // Spotify answers "Missing required field: uris" when they are in the body.
     expect(calls.every((c) => c.body === undefined)).toBe(true);
   });
+  it("changes a playlist's details; a space clears the description", async () => {
+    const { api, calls } = setup([ok(null), ok(null)]);
+    await api.editPlaylist("pl1", "Late", "Slow songs");
+    await api.editPlaylist("pl1", "Late", "");
+    expect(calls.map((c) => [c.method, c.url, JSON.parse(c.body!)])).toEqual([
+      ["PUT", "http://x/playlists/pl1", { name: "Late", description: "Slow songs" }],
+      ["PUT", "http://x/playlists/pl1", { name: "Late", description: " " }],
+    ]);
+  });
+  it("removes songs 100 at a time, each time from the version the last answer named", async () => {
+    const { api, calls } = setup([ok({ snapshot_id: "s2" }), ok({ snapshot_id: "s3" })]);
+    const uris = Array.from({ length: 101 }, (_, i) => `spotify:track:${i}`);
+    expect(await api.removeFromPlaylist("pl1", uris, "s1")).toBe("s3");
+    expect(calls.map((c) => [c.method, c.url])).toEqual(Array(2).fill(["DELETE", "http://x/playlists/pl1/items"]));
+    const [a, b] = calls.map((c) => JSON.parse(c.body!) as { items: unknown[]; snapshot_id: string });
+    expect([a!.items.length, a!.items[0], a!.snapshot_id]).toEqual([100, { uri: "spotify:track:0" }, "s1"]);
+    expect(b).toEqual({ items: [{ uri: "spotify:track:100" }], snapshot_id: "s2" });
+  });
+  it("moves a song up or down to where it was asked for", async () => {
+    const { api, calls } = setup([ok({ snapshot_id: "s2" }), ok("")]);
+    expect(await api.moveInPlaylist("pl1", 2, 5, "s1")).toBe("s2");
+    expect(await api.moveInPlaylist("pl1", 5, 0, null)).toBeNull();
+    expect(calls.map((c) => JSON.parse(c.body!))).toEqual([
+      { range_start: 2, insert_before: 6, range_length: 1, snapshot_id: "s1" },
+      { range_start: 5, insert_before: 0, range_length: 1 },
+    ]);
+  });
   it("asks only for the playlist fields it reads, and still for the paging ones", async () => {
     const { api, calls } = setup([
       ok({ id: "pl1", name: "Mix", uri: "spotify:playlist:pl1", description: null, images: [], owner: { id: "me", display_name: "Me", uri: null }, items: { total: 75 } }),
