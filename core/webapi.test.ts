@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { Budget } from "./budget";
 import { errors } from "./oauth";
 import * as m from "./models";
-import { ApiError, RateLimited, WebApi, chunksOf40, encodeQuery, fillAlbum, playBody, retryAfterSecs, volumePercent, withDevice } from "./webapi";
+import { limitMessage } from "./limitText";
+import { ApiError, OFFLINE, RateLimited, REQUEST_MS, WebApi, chunksOf40, encodeQuery, fillAlbum, playBody, retryAfterSecs, volumePercent, withDevice } from "./webapi";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: string | undefined };
 const ok = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
@@ -75,7 +76,7 @@ describe("requests", () => {
   });
   it("a second rate limit returns an error", async () => {
     const { api } = setup([tooMany("0"), tooMany("0")]);
-    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", retryAfter: 0, message: "Spotify is rate limiting requests. Try again in 0 s." });
+    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", retryAfter: 0, message: expect.stringMatching(/^Spotify is limiting requests until \d\d:\d\d$/) });
   });
   it("refreshes once on 401", async () => {
     const accessToken = vi.fn(async (_k: string, force?: boolean) => (force ? "new" : "old"));
@@ -89,10 +90,44 @@ describe("requests", () => {
   });
   it("maps other statuses and network failures", async () => {
     const { api } = setup([() => new Response("nope", { status: 404 })]);
-    await expect(api.me()).rejects.toMatchObject({ kind: "http", status: 404, message: "Spotify returned 404: nope" });
+    await expect(api.me()).rejects.toMatchObject({ kind: "http", status: 404, message: "Spotify answered with an error (404)." });
     const f = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
     const n = new WebApi({ accessToken: async () => "t" }, { fetch: f });
-    await expect(n.me()).rejects.toMatchObject({ kind: "network", message: "Network error: down" });
+    await expect(n.me()).rejects.toMatchObject({ kind: "network", message: OFFLINE });
+  });
+  it("says what went wrong in plain words", () => {
+    const says = (status: number, error: unknown) => ApiError.http(status, JSON.stringify({ error })).message;
+    expect(says(404, { status: 404, message: "Player command failed: No active device found", reason: "NO_ACTIVE_DEVICE" }))
+      .toBe("No Spotify device is active. Start a song here or open Spotify on another device.");
+    expect(says(403, { status: 403, message: "Player command failed: Restriction violated", reason: "UNKNOWN" }))
+      .toBe("Spotify doesn't allow that right now.");
+    expect(says(403, { status: 403, message: "Player command failed: Premium required", reason: "PREMIUM_REQUIRED" }))
+      .toBe("Spotify Premium is required for that.");
+    expect(says(503, { status: 503, message: "Service unavailable" })).toBe("Spotify has a problem right now (503). Try again in a moment.");
+    expect(says(400, { status: 400, message: "Invalid base62 id" })).toBe("Spotify said: Invalid base62 id (400)");
+    expect(ApiError.http(502, "<html>Bad gateway</html>").message).toBe("Spotify has a problem right now (502). Try again in a moment.");
+    expect(ApiError.http(404, "").message).toBe("Spotify answered with an error (404).");
+  });
+  it("every request has a time limit, and a read that runs into it is tried on a new connection", async () => {
+    const limits = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms / 1000);
+      return c.signal;
+    });
+    let asked = 0;
+    const f = ((_url: string, init: RequestInit) =>
+      ++asked === 1
+        ? new Promise((_ok, fail) => init.signal!.addEventListener("abort", () => fail(init.signal!.reason)))
+        : Promise.resolve(Response.json({ id: "me" }))) as unknown as typeof fetch;
+    const api = new WebApi({ accessToken: async () => "t" }, { fetch: f, sleep: async () => {} });
+    expect((await api.me()).id).toBe("me");
+    expect(asked).toBe(2);
+    expect(limits).toHaveBeenCalledWith(REQUEST_MS);
+    expect(REQUEST_MS).toBe(15_000);
+    asked = 0;
+    await expect(api.nextOn(null)).rejects.toMatchObject({ kind: "network", message: OFFLINE });
+    expect(asked).toBe(1);
+    limits.mockRestore();
   });
   it("a read whose connection fails is tried once more; a command is not", async () => {
     const pauses: number[] = [];
@@ -136,12 +171,16 @@ describe("requests", () => {
     expect(got.slice(40)).toEqual([false, false, false, false, true]);
     expect(calls[0].url.startsWith("http://x/me/library/contains?uris=")).toBe(true);
   });
-  it("saves and removes through /me/library in chunks", async () => {
-    const { api, calls } = setup([ok({}), ok({}), ok({})]);
-    await api.saveToLibrary(Array.from({ length: 45 }, (_, i) => `u${i}`));
-    await api.removeFromLibrary(["u"]);
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["PUT http://x/me/library", "PUT http://x/me/library", "DELETE http://x/me/library"]);
-    expect(JSON.parse(calls[0].body!).uris).toHaveLength(40);
+  it("saves and removes through /me/library in chunks, with the URIs in the address", async () => {
+    const { api, calls } = setup([ok(null), ok(null), ok(null)]);
+    const uris = Array.from({ length: 41 }, (_, i) => `spotify:track:${i}`);
+    await api.saveToLibrary(uris);
+    await api.removeFromLibrary(["spotify:track:a", "spotify:playlist:b"]);
+    expect(calls.map((c) => c.method)).toEqual(["PUT", "PUT", "DELETE"]);
+    expect(calls[2].url).toBe("http://x/me/library?uris=spotify%3Atrack%3Aa%2Cspotify%3Aplaylist%3Ab");
+    expect(new URL(calls[0].url).searchParams.get("uris")!.split(",")).toEqual(uris.slice(0, 40));
+    // Spotify answers "Missing required field: uris" when they are in the body.
+    expect(calls.every((c) => c.body === undefined)).toBe(true);
   });
   it("asks only for the playlist fields it reads, and still for the paging ones", async () => {
     const { api, calls } = setup([
@@ -236,7 +275,7 @@ describe("call budget", () => {
   it("user calls still go through while rate-limited, and surface the 429 message", async () => {
     const { api, calls, sleeps } = setup([tooMany("600"), tooMany("600")]);
     await expect(api.me({ automatic: true })).rejects.toBeInstanceOf(RateLimited);
-    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", message: "Spotify is rate limiting requests. Try again in 600 s." });
+    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", message: limitMessage(1_000_000 + 600_000) });
     expect(calls).toHaveLength(2);
     expect(sleeps).toEqual([]); // no waiting on a long limit
   });

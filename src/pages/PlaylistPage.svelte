@@ -1,8 +1,8 @@
 <script lang="ts">
   import { router } from "../lib/router.svelte";
   import { untrack } from "svelte";
-  import { api, type Paging, type Playlist, type Track } from "../lib/ipc";
-  import { DAY, saved } from "../lib/saved";
+  import { api, type Paging, type Playlist, type PlaylistTrack } from "../lib/ipc";
+  import { DAY, isOffline, saved } from "../lib/saved";
   import { player } from "../lib/player.svelte";
   import { bestImage } from "../lib/format";
   import { library } from "../lib/library.svelte";
@@ -16,7 +16,7 @@
 
   let playlist = $state.raw<Playlist | null>(null);
   // Raw: the list is only ever replaced, and deep tracking of every song is slow on long lists.
-  let tracks = $state.raw<Track[]>([]);
+  let tracks = $state.raw<PlaylistTrack[]>([]);
   let total = $state(0);
   let nextOffset = $state<number | null>(0);
   let loadingMore = $state(false);
@@ -27,10 +27,10 @@
   let generation = 0;
 
   /** The first page as it was last time; `playlist.snapshot_id` tells whether it still is. */
-  interface KeptPlaylist { playlist: Playlist; page: Paging<Track> }
+  interface KeptPlaylist { playlist: Playlist; page: Paging<PlaylistTrack> }
   const KEEP_MS = 7 * DAY;
 
-  function show(page: Paging<Track>) {
+  function show(page: Paging<PlaylistTrack>) {
     tracks = page.offset === 0 ? page.items : [...tracks, ...page.items];
     total = page.total;
     nextOffset = page.next ? page.offset + page.limit : null;
@@ -62,7 +62,7 @@
   }
 
   const NOT_LISTABLE =
-    "Spotify only lets apps list the songs of playlists you own or collaborate on. You can still play this one with the button above.";
+    "Spotify doesn't let apps list the songs of this playlist. You can still play it with the button above.";
   const NEEDS_PLAYBACK = "Connect artist and playlist details in Settings to see this.";
 
   /** Song count from the library summary or the playlist itself; 0 if unknown. */
@@ -77,7 +77,7 @@
   });
 
   /** The page and the playlist's details arrive in either order. */
-  let firstPage: Paging<Track> | null = null;
+  let firstPage: Paging<PlaylistTrack> | null = null;
   function keep(forId: string) {
     if (!playlist?.snapshot_id || playlist.id !== forId || !firstPage?.items.length) return;
     void saved.put(`playlist ${forId}`, { playlist, page: firstPage } satisfies KeptPlaylist);
@@ -116,7 +116,7 @@
       await loadMore(current);
     } catch (e) {
       if (gen !== generation) return;
-      if (known && String(e).includes("Network error")) onerror(String(e));
+      if (known && isOffline(e)) onerror(String(e));
       else error = String(e);
       if (known) loadingMore = false;
     }
@@ -135,7 +135,8 @@
   let sort = $state<TrackSort>("custom");
   let view = $state<TrackView>("list");
   let query = $state("");
-  const shown = $derived(filterTracks(sortTracks(tracks.map((track) => ({ track })), sort), query).map((r) => r.track));
+  const rows = $derived(filterTracks(sortTracks(tracks.map((track) => ({ track, added: track.added_at ?? undefined })), sort), query));
+  const dated = $derived(tracks.some((t) => t.added_at));
   const duration = $derived(tracks.reduce((sum, t) => sum + t.duration_ms, 0));
 </script>
 
@@ -170,7 +171,9 @@
       </p>
     {:else}
       <TrackTable
-        tracks={shown}
+        tracks={rows.map((r) => r.track)}
+        addedAt={rows.map((r) => r.added ?? "")}
+        showAdded={dated}
         {view}
         regions
         onplay={(t) => playlist && api.playContext(playlist.uri, t.uri).catch((e) => onerror(String(e)))}

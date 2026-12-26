@@ -12,12 +12,10 @@
   import Cover from "../components/Cover.svelte";
   import Card from "../components/Card.svelte";
   import Shelf from "../components/Shelf.svelte";
-  import Chips from "../components/Chips.svelte";
   import LikedArt from "../components/LikedArt.svelte";
 
   onMount(() => home.load());
 
-  let filter = $state<"all" | "music">("all");
   const recent = $derived(recentAlbums(home.history));
   /** Eight shortcut tiles: Liked Songs, then playlists. */
   const quick = $derived(library.playlists.slice(0, 7));
@@ -27,13 +25,6 @@
 </script>
 
 <div class="page" use:overlayScroll>
-  <div class="chips-bar">
-    <div class="chipwrap" data-region="home-chips">
-      <Chips label="Home filters" region="home-chip" innerRegion="home-chip-inner" value={filter} onchange={(v) => v && (filter = v)}
-        options={[{ value: "all", label: "All" }, { value: "music", label: "Music" }]} />
-    </div>
-  </div>
-
   {#if quick.length || library.likedTotal}
     <section class="quick" aria-label="Shortcuts" data-region="home-shortcuts">
       <div class="tile">
@@ -99,16 +90,13 @@
 </div>
 
 <style>
-  /* Measured: 40 px side padding; sticky chip bar (chips 32 px, 18 px from the top); 8 shortcut
+  /* Measured: 40 px side padding; 8 shortcut
      tiles 48 px tall in 4 columns (2 when the content is under 600 px) with 8 px gaps; 32 px down
      to the first shelf. */
   .page {
-    height: 100%; overflow-y: auto; padding: 0 var(--home-pad-x) var(--sp-32);
+    height: 100%; overflow-y: auto; padding: var(--sp-24) var(--home-pad-x) var(--sp-32);
     container: main / inline-size; background: var(--panel);
   }
-  .chips-bar { position: sticky; top: 0; z-index: 3; padding: 18px 0 14px; margin: 0 calc(-1 * var(--home-pad-x)); padding-inline: var(--home-pad-x); background: var(--panel); }
-  .chipwrap { display: inline-flex; align-items: center; height: 36px; }
-  .chips-bar { padding-top: 18px; padding-bottom: 14px; }
   .quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-8); margin-bottom: var(--sp-32); }
   @container main (max-width: 600px) { .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   /* Shortcut tiles are the reference's saturated blocks, cycling through the six tile colours. */

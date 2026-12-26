@@ -1,7 +1,7 @@
 // Dev-only UI preview: `npm run dev`, then open http://127.0.0.1:1420/preview.html
 // Fakes the main process with made-up data so the UI can be worked on without a Spotify account.
 // Query flags: ?onboarding (first-run screens), ?offline (calls that need the optional artist and
-// playlist details sign-in fail, as before it's done), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency),
+// playlist details sign-in fail, as before it's done), ?empty (a brand-new account with an empty library), ?slow (1.5 s latency), ?fast (hardly any, for the page tests),
 // ?engine=starting|error (player engine not ready), ?reconnect (library token predates the player),
 // ?saved=1 (keeps answers between reloads like the app; another number changes the playlists), ?moveFails (songs in the queue can't be moved), ?noUpdate (already on the latest version), ?updateFails (the install step fails).
 import { installMockTransport } from "../lib/transport";
@@ -14,11 +14,11 @@ import { saved as store } from "../lib/saved";
 const params = new URLSearchParams(location.search);
 if (!params.has("saved")) store.off();
 /** Every command the interface sent, for looking at from the console. */
-const calls: string[] = ((window as unknown as { previewCalls: string[] }).previewCalls = []);
+const calls: { cmd: string; args: unknown }[] = ((window as unknown as { previewCalls: { cmd: string; args: unknown }[] }).previewCalls = []);
 const onboarding = params.has("onboarding");
 const offline = params.has("offline");
 const emptyAccount = params.has("empty");
-const latency = params.has("slow") ? 1500 : 120;
+const latency = params.has("slow") ? 1500 : params.has("fast") ? 8 : 120;
 let needsReconnect = params.has("reconnect");
 let loggedOut = false;
 const engineStatus: EngineStatus = ({
@@ -117,11 +117,13 @@ const playlists: PlaylistSummary[] = emptyAccount ? [] : playlistNames.map((name
   owner: i === 5 ? { id: "nora", display_name: "Nora Quill", uri: "spotify:user:nora" } : { id: "me", display_name: "Alex Rivera", uri: "spotify:user:me" },
   items: i === 5 ? null : { total: 14 + i * 3 },
 }));
-const playlistTracks = (i: number) => Array.from({ length: 14 + i * 3 }, (_, n) => allTracks[(i * 11 + n * 3) % allTracks.length]);
-
 const day = 86_400_000;
 // With ?saved the data must be the same after a reload.
 const clock = params.has("saved") ? Math.floor(Date.now() / day) * day : Date.now();
+const playlistTracks = (i: number) => Array.from({ length: 14 + i * 3 }, (_, n) => ({
+  ...allTracks[(i * 11 + n * 3) % allTracks.length], added_at: new Date(clock - ((n * 7) % 23) * day * 1.5).toISOString(),
+}));
+
 const likedPool = allTracks.filter((_, i) => i % 3 !== 1);
 // `?liked=3000` makes Liked Songs that long, for checking long lists (scrolling, numbering, loading more).
 const likedCount = Math.max(0, Math.floor(Number(params.get("liked")))) || likedPool.length + 45;
@@ -334,7 +336,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
   }
 }
 
-const { emit } = installMockTransport((cmd, args) => { calls.push(cmd); return handle(cmd, args as Args); });
+const { emit } = installMockTransport((cmd, args) => { calls.push({ cmd, args }); return handle(cmd, args as Args); });
 
 await import("../main");
 

@@ -25,21 +25,22 @@ export class HomeStore {
   topTracks = $state.raw<Track[]>([]);
   #recent: { at: number; value: Promise<PlayHistory[]> } | null = null;
   #known: KeptHistory | null = null;
-  /** Loaded or on its way. */
-  #artists = false;
-  #tracks = false;
+  /** When each list was last asked for; 0 to ask again. */
+  #artists = 0;
+  #tracks = 0;
 
   /** Called whenever a page that shows this opens. What failed before is tried again. */
   load(): void {
     // Each shelf loads on its own; one that fails or comes back empty is simply left out.
     this.recentlyPlayed().catch(() => {});
-    if (!this.#artists) {
-      this.#artists = true;
-      kept("top artists", TOP_FRESH_MS, () => api.topArtists()).then((a) => { this.topArtists = a; }, () => { this.#artists = false; });
+    const now = Date.now();
+    if (now - this.#artists > TOP_FRESH_MS) {
+      this.#artists = now;
+      kept("top artists", TOP_FRESH_MS, () => api.topArtists()).then((a) => { this.topArtists = a; }, () => { this.#artists = 0; });
     }
-    if (!this.#tracks) {
-      this.#tracks = true;
-      kept("top songs", TOP_FRESH_MS, () => api.topTracks()).then((t) => { this.topTracks = t; }, () => { this.#tracks = false; });
+    if (now - this.#tracks > TOP_FRESH_MS) {
+      this.#tracks = now;
+      kept("top songs", TOP_FRESH_MS, () => api.topTracks()).then((t) => { this.topTracks = t; }, () => { this.#tracks = 0; });
     }
   }
 

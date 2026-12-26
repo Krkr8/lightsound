@@ -40,8 +40,8 @@ rename it in Settings), so you can also start music on it from your phone.
 
 ## The optional second sign-in
 
-Spotify's Web API doesn't give apps in development mode an artist's popular songs, the songs of
-playlists you follow but don't own, or how often a song has been played. Step 2 (also under **Settings → Account**) signs
+Spotify's Web API doesn't give personal apps an artist's popular songs, how often a song has been
+played, or the songs of a few playlists. (Playlists of other people work without this since December 2026.) Step 2 (also under **Settings → Account**) signs
 in a second time, using the client ID of Spotify's own desktop app, and reads those things
 from Spotify's internal servers. This is an unofficial path: Spotify may block it, and its terms
 may not allow it. Skip it if that bothers you; playback and everything else work without it.

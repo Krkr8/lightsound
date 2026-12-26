@@ -1,7 +1,7 @@
 # How LightSound works
 
 LightSound is an [Electron](https://www.electronjs.org) app, built on the
-[castLabs](https://github.com/castlabs/electron-releases) release (45.2.1, Chromium 156), which
+[castLabs](https://github.com/castlabs/electron-releases) release (45.5.0, Chromium 156), which
 ships Widevine. The interface is a [Svelte 5](https://svelte.dev) web app. Spotify's Web Playback
 SDK runs in the same page, so one Chromium shows the interface and plays the music. The main
 process, written in TypeScript, does everything else: sign-in, talking to Spotify, polling,
@@ -102,8 +102,8 @@ for one (see [setup.md](setup.md)).
 A second, optional sign-in ("artist and playlist details") uses the client ID of Spotify's own
 desktop app, with the redirect `http://127.0.0.1:8989/login`. Its token is stored and refreshed
 the same way. It exists to read an artist's top tracks and
-monthly listeners, songs' total plays, and the contents of playlists you follow but don't own
-from Spotify's internal endpoints, because the Web API doesn't serve them (any more). It also puts the queue in another order
+monthly listeners, songs' total plays, and the contents of playlists the Web API won't list
+from Spotify's internal endpoints. (The Web API lists other people's playlists again since December 2026; it is asked first.) It also puts the queue in another order
 (see [The queue](#the-queue)). That path is unofficial. Nothing else depends on it.
 
 Logging out restarts the app, so nothing of one account is left in the page for the next.
@@ -164,7 +164,7 @@ shows "Spotify is limiting requests until HH:MM" once, and stops automatic calls
 
 Everything you browse comes from the Spotify Web API: playlists, albums, artists, Liked Songs,
 search, the queue and the device list. Creating playlists, adding songs and liking songs are Web
-API calls too. The home page is built from what the API still offers: recently played, your top
+API calls too. Every request ends after 15 seconds (token requests after 30), because a connection can die without a word. The home page is built from what the API still offers: recently played, your top
 artists and songs, and your playlists.
 
 `core/metadata/client.ts` asks the internal service for up to 100 songs in one request (song

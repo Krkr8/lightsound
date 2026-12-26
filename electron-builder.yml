@@ -2,7 +2,7 @@ appId: io.github.krkr8.lightsound
 productName: LightSound
 executableName: lightsound
 electronDist: node_modules/electron/dist
-electronVersion: 45.2.1
+electronVersion: 45.5.0
 directories:
   output: release
 files:

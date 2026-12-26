@@ -8,7 +8,7 @@
   import Slider from "./Slider.svelte";
   import { onMount } from "svelte";
   import { setFullscreen } from "../lib/transport";
-  import { seekTo } from "../lib/playback";
+  import { sayPosition, seekTo } from "../lib/playback";
 
   /** Spotify's full-screen "Now playing": big cover, title, controls. Esc or the button leaves it. */
   let { onclose }: { onclose: () => void } = $props();
@@ -39,7 +39,7 @@
   <div class="controls">
     <div class="progress">
       <span>{formatDuration(player.position)}</span>
-      <Slider value={player.position} max={s.durationMs} label="Change progress" oncommit={seekTo} />
+      <Slider value={player.position} max={s.durationMs} label="Change progress" says={sayPosition} oncommit={seekTo} />
       <span>{formatDuration(s.durationMs)}</span>
     </div>
     <div class="buttons">
