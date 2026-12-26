@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { albumKind, copyrightLine, formatDuration, formatReleaseDate, formatTotalDuration, joinArtists, plainText, releaseYear, spokenTime } from "./format";
+import {
+  albumKind, copyrightLine, formatAddedAt, formatCount, formatDuration, formatReleaseDate, formatTotalDuration, joinArtists, localeFor, plainText, releaseYear, spokenTime,
+} from "./format";
 
 test("formatDuration", () => {
   expect(formatDuration(0)).toBe("0:00");
@@ -34,6 +36,16 @@ test("release dates in every precision", () => {
   expect(formatReleaseDate("2026-03")).toBe("March 2026");
   expect(formatReleaseDate("2026")).toBe("2026");
   expect(formatReleaseDate(null)).toBe("");
+});
+
+test("dates and numbers follow the region, words stay English", () => {
+  expect(localeFor("GB", "en-US")).toBe("en-GB");
+  expect(localeFor("", "de-AT")).toBe("en-AT");
+  expect(localeFor(undefined, "de")).toBe("en-DE");
+  expect(localeFor("419", "es-419")).toBe("en-US");
+  expect(formatReleaseDate("2026-03-01", "en-GB")).toBe("1 March 2026");
+  expect(formatAddedAt("2026-03-01T12:00:00Z", new Date("2026-12-26"), "en-GB")).toBe("1 Mar 2026");
+  expect(formatCount(46_769_492, "en-DE")).toBe("46.769.492");
 });
 
 test("copyrightLine adds the right symbol once", () => {

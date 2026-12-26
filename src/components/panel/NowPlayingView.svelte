@@ -10,7 +10,7 @@
   import { notify } from "../../lib/notify.svelte";
   import { ui } from "../../lib/ui.svelte";
   import { router } from "../../lib/router.svelte";
-  import { addOrSave, goToUri, nowPlayingSong, openSongMenu } from "../../lib/actions";
+  import { addOrSave, goToUri, nowPlayingSong, openSongMenu, saveLabel } from "../../lib/actions";
   import { bestImage, formatCount } from "../../lib/format";
   import { overlayScroll } from "../../lib/scrollbar";
   import Cover from "../Cover.svelte";
@@ -79,7 +79,7 @@
         <div class="artists ellipsis" data-region="npv-artist:text"><ArtistLinks artists={s.artists} /></div>
         {#if trackPlays !== null}<div class="count">{formatCount(trackPlays)} plays</div>{/if}
       </div>
-      <button class="add" aria-label={liked ? "Add to playlist" : "Add to Liked Songs"} data-region="npv-add"
+      <button class="add" aria-label={saveLabel(s.trackUri, liked)} data-region="npv-add"
         onclick={(e) => s.trackUri && addOrSave(s.trackUri, e.currentTarget)}>
         <SavedIcon saved={liked} size={24} />
       </button>

@@ -221,6 +221,7 @@ describe("requests", () => {
     expect(head!.pathname).toBe("/playlists/pl1");
     expect(head!.searchParams.get("fields")).toMatch(/^id,name,uri,.*snapshot_id,items\(total\)$/);
     expect([items!.pathname, items!.searchParams.get("limit"), items!.searchParams.get("offset")]).toEqual(["/playlists/pl1/items", "100", "100"]);
+    expect(items!.searchParams.get("additional_types")).toBe("track,episode");
     expect(items!.searchParams.get("fields")).toMatch(/^limit,offset,total,next,items\(added_at,item\(type,/);
   });
   it("asks for as little as it needs to see whether a list changed", async () => {

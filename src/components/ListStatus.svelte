@@ -2,13 +2,15 @@
   import type { SongList } from "../lib/songList.svelte";
 
   /** What a song list has to say about itself: loading, how far a search got, what went wrong. */
-  let { list, all, query, found, onretry }: {
+  let { list, all, query, found, missing = 0, onretry }: {
     list: Pick<SongList<unknown>, "items" | "total" | "complete" | "loading" | "error">;
     /** Every song is needed, for a search or a sort order. */
     all: boolean;
     query: string;
     /** Songs shown. */
     found: number;
+    /** Entries Spotify counts but sends no details for. */
+    missing?: number;
     onretry: () => void;
   } = $props();
 
@@ -28,6 +30,8 @@
   <p class="note">Loading songs…</p>
 {:else if searching && found === 0}
   <p class="note" role="status">No songs match "{query.trim()}".</p>
+{:else if missing > 0}
+  <p class="note">{missing === 1 ? "1 entry" : `${missing} entries`} of this playlist can't be shown. Spotify sends no details about {missing === 1 ? "it" : "them"}.</p>
 {/if}
 
 <style>

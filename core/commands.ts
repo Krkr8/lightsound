@@ -3,13 +3,13 @@ import { DISK_CACHE_MB, cleanDeviceName, type SettingsStore } from "./settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
-import { LIKED, contextUri, likedOf, playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
+import { LIKED, contextUri, isEpisode, likedOf, playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
 import { around } from "./playList";
 import type { LastSong } from "./lastSong";
 import { report, type ErrorLog } from "./report";
 import { positionNow, withListContext, type Runtime } from "./runtime";
 import { ConnectError, QueueChanged, mixed, moved, type ConnectClient, type ConnectSong, type Move } from "./connect";
-import { QUEUE_WINDOW, addedInFront, listInOrder, mix, sampleList, shuffled, songUris, stillWaiting } from "./shuffleQueue";
+import { QUEUE_WINDOW, addedInFront, isSong, listInOrder, mix, sampleList, shuffled, songUris, stillWaiting } from "./shuffleQueue";
 import type { Token, TokenKind } from "./types";
 import type { LyricsClient } from "./lyrics";
 import type { Updater } from "./updater";
@@ -511,7 +511,8 @@ export const registry: Record<string, Command> = {
       const out = mixed(next, (songs) => shuffled(songs));
       if (out.every((t, i) => t === next[i])) throw new NothingToShuffle();
       // Looked up while the new order is on its way.
-      first = ctx.meta.songs(out.map((t) => t.uri).filter((u) => u.startsWith("spotify:track:")).slice(0, QUEUE_WINDOW)).catch(() => null);
+      const window = out.map((t) => t.uri).filter(isSong).slice(0, QUEUE_WINDOW);
+      first = window.some(isEpisode) ? Promise.resolve(null) : ctx.meta.songs(window).catch(() => null);
       return out;
     });
     if (order) return first;

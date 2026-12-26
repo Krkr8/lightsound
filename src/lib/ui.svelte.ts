@@ -5,8 +5,8 @@ export type RightTab = "playing" | "queue" | "devices";
 
 const KEY = "lightsound.layout";
 
-/** What is remembered: the panels' widths, the right panel and its tab, and how song lists look. */
-interface Prefs { lib: number; right: number; open: boolean; tab: RightTab; tracks: TrackView }
+/** What is remembered: the panels' widths, the right panel and its tab, how song lists look, and lyrics in full screen. */
+interface Prefs { lib: number; right: number; open: boolean; tab: RightTab; tracks: TrackView; lyrics: boolean }
 
 function loadPrefs(): Prefs {
   let v: Partial<Record<keyof Prefs, unknown>> = {};
@@ -22,6 +22,7 @@ function loadPrefs(): Prefs {
     open: v.open !== false,
     tab: v.tab === "queue" ? "queue" : "playing",
     tracks: v.tracks === "compact" ? "compact" : "list",
+    lyrics: v.lyrics === true,
   };
 }
 
@@ -41,6 +42,8 @@ class UiStore {
   rightPref = $state(PANEL_MAX);
   /** Rows with covers, or one line per song. */
   trackView = $state<TrackView>("list");
+  /** Lyrics in full screen. */
+  fullLyrics = $state(false);
   /** "Expand Your Library": the library takes over the main panel. */
   libExpanded = $state(false);
 
@@ -54,6 +57,7 @@ class UiStore {
       this.rightOpen = p.open;
       this.rightTab = p.tab;
       this.trackView = p.tracks;
+      this.fullLyrics = p.lyrics;
     }
   }
 
@@ -81,7 +85,7 @@ class UiStore {
   remember(): void {
     // Not the Devices tab: while it is open, Spotify is asked every few seconds.
     const tab = this.rightTab === "devices" ? "playing" : this.rightTab;
-    const prefs: Prefs = { lib: this.libPref, right: this.rightPref, open: this.rightOpen, tab, tracks: this.trackView };
+    const prefs: Prefs = { lib: this.libPref, right: this.rightPref, open: this.rightOpen, tab, tracks: this.trackView, lyrics: this.fullLyrics };
     try {
       localStorage.setItem(KEY, JSON.stringify(prefs));
     } catch {

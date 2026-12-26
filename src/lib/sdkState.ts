@@ -1,4 +1,4 @@
-import { contextUri } from "../../core/models";
+import { contextUri, isEpisode } from "../../core/models";
 import type { PlayerState, RepeatMode } from "./ipc";
 
 /** Spotify Web Playback SDK state, flattened (what the player page reports). */
@@ -36,9 +36,10 @@ export function sdkStateToPlayerState(s: SdkState, nowMs: number, volume: number
   return {
     trackUri: t.uri,
     title: t.name,
-    artists: t.artists.map((a) => ({ name: a.name, uri: a.uri })),
+    // A podcast has no page here, so nothing to link to.
+    artists: t.artists.map((a) => ({ name: a.name, uri: isEpisode(t.uri) ? "" : a.uri })),
     album: album?.name ?? null,
-    albumUri: album?.uri || null,
+    albumUri: (!isEpisode(t.uri) && album?.uri) || null,
     coverUrl: cover?.url ?? null,
     playing: !s.paused,
     positionMs: s.position,

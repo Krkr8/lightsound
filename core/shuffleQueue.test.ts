@@ -27,9 +27,9 @@ describe("mix", () => {
     expect(sorted(out)).toEqual(sorted(range(0, 10).map(uri)));
     expect(out).not.toEqual(range(0, 10).map(uri));
   });
-  it("leaves out repeats, the playing song, local files and songs that can't be played", () => {
+  it("leaves out repeats, the playing song, local files and songs that can't be played; keeps episodes", () => {
     const queued = [song(0), song(1), song(1), song(2), song(3, { is_local: true, uri: "spotify:local:x" }), song(4, { is_playable: false }), song(5, { uri: "spotify:episode:5" })];
-    expect(sorted(mix(uri(0), queued, []))).toEqual([uri(0), uri(1), uri(2)]);
+    expect(sorted(mix(uri(0), queued, []))).toEqual(["spotify:episode:5", uri(0), uri(1), uri(2)]);
   });
   it("tops up from the list to 100 songs without dropping a queued one", () => {
     const out = mix(uri(0), range(1, 21).map((i) => song(i)), range(0, 400).map(uri));

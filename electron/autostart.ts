@@ -8,6 +8,7 @@ const ENTRY = `[Desktop Entry]
 Type=Application
 Name=LightSound
 Comment=Starts LightSound in the tray
+TryExec=lightsound
 Exec=lightsound ${HIDDEN}
 Icon=lightsound
 X-GNOME-Autostart-enabled=true

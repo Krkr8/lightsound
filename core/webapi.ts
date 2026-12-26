@@ -88,7 +88,9 @@ export function fillAlbum(tracks: m.Track[], album: m.AlbumRef): void {
  * each song and album is sold in, and a playlist's details repeat its first 100 songs: about ten times the data.
  */
 const PLAYLIST_FIELDS = "id,name,uri,description,images,owner(id,display_name,uri),snapshot_id,items(total)";
-const TRACK_FIELDS = "type,id,name,uri,duration_ms,explicit,is_local,is_playable,artists(id,name,uri),album(id,name,uri,images)";
+const TRACK_FIELDS = "type,id,name,uri,duration_ms,explicit,is_local,is_playable,artists(id,name,uri),album(id,name,uri,images),images,show(name,images)";
+/** Without it, Spotify leaves podcast episodes out or sends them as broken songs. */
+const TYPES = "additional_types=track,episode";
 const PLAYLIST_ITEM_FIELDS = `limit,offset,total,next,items(added_at,item(${TRACK_FIELDS}))`;
 
 /** Splits URIs into request-sized chunks (Spotify accepts at most 40 per library call). */
@@ -254,7 +256,7 @@ export class WebApi {
     m.paging(await this.getJson(`/me/playlists?limit=50&offset=${offset}`, o), m.playlistSummary);
   playlist = async (id: string, o: Opts = {}) => m.playlist(await this.getJson(`/playlists/${id}?fields=${encodeQuery(PLAYLIST_FIELDS)}`, o));
   playlistItems = async (id: string, offset = 0, o: Opts = {}) =>
-    m.paging(await this.getJson(`/playlists/${id}/items?limit=100&offset=${offset}&fields=${encodeQuery(PLAYLIST_ITEM_FIELDS)}`, o), m.playlistItem);
+    m.paging(await this.getJson(`/playlists/${id}/items?limit=100&offset=${offset}&${TYPES}&fields=${encodeQuery(PLAYLIST_ITEM_FIELDS)}`, o), m.playlistItem);
 
   async search(q: string, types: string[], offset = 0, o: Opts = {}) {
     return m.searchResults(await this.getJson(`/search?q=${encodeQuery(q)}&type=${types.join(",")}&limit=10&offset=${offset}`, o));
@@ -333,7 +335,7 @@ export class WebApi {
 
   /** What is playing and where; null when nothing is (Spotify answers 204). */
   async currentPlayback(o: Opts = {}): Promise<m.CurrentPlayback | null> {
-    const text = await this.read("/me/player", o);
+    const text = await this.read(`/me/player?${TYPES}`, o);
     if (!text.trim()) return null;
     try {
       return m.currentPlayback(JSON.parse(text));

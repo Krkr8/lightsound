@@ -133,6 +133,17 @@ const contents = playlists.map((_, i) => Array.from({ length: 14 + i * 3 }, (_, 
 })));
 // `?copies`: "Night drive" has its first song twice.
 if (params.has("copies")) contents[0].splice(5, 0, contents[0][0]);
+// "Chill evening" ends with a podcast episode; `?episode` plays it.
+const episode: Track = {
+  id: "ep0", name: "Tape loops and other repairs", uri: "spotify:episode:ep0", duration_ms: 2_712_000, explicit: false,
+  artists: [{ id: null, name: "The Quiet Room", uri: null }], album: { id: null, name: "The Quiet Room", uri: null, images: cover(75) },
+  is_playable: true, is_local: false,
+};
+trackByUri.set(episode.uri, episode);
+if (contents[7]) {
+  contents[7].push({ ...episode, added_at: new Date(clock - 3 * day).toISOString() });
+  playlists[7].items = { total: contents[7].length };
+}
 /** Playlists taken out of the library; they can still be opened. */
 const removed = new Set<string>();
 const versions = new Map<string, number>();
@@ -177,7 +188,7 @@ const toState = (t: Track): Partial<PlayerState> => ({
   durationMs: t.duration_ms, positionMs: 0,
 });
 let state: PlayerState = {
-  ...(toState(context[0]) as PlayerState),
+  ...(toState(params.has("episode") ? episode : context[0]) as PlayerState),
   playing: true, positionMs: 74_000, volume: 40000, shuffle: true, repeat: "context", updatedAtMs: Date.now(),
   device: new URLSearchParams(location.search).has("remote") ? "Pixel 7" : null, contextUri: albums[0].uri,
 };
@@ -265,7 +276,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "playlist_tracks": {
       const i = Math.max(0, playlists.findIndex((p) => p.id === id));
       if (i === 5 && offline) throw "Playback is not connected yet.";
-      return page(playlistTracks(i), offset, 100);
+      const answer = page(playlistTracks(i), offset, 100);
+      // `?gone`: Spotify has nothing about the third entry (a removed song, a podcast it doesn't offer).
+      return params.has("gone") ? { ...answer, items: answer.items.filter((t) => t.position !== 2) } : answer;
     }
     case "search": {
       const q = String(args.q).trim();

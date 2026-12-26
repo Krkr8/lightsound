@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     Shuffle, SkipBack, Play, Pause, SkipForward, Repeat, Repeat1,
-    Volume, Volume1, Volume2, VolumeX, ListMusic, Maximize2, MonitorSpeaker, MicVocal,
+    ListMusic, Maximize2, MonitorSpeaker, MicVocal,
   } from "@lucide/svelte";
   import { untrack } from "svelte";
   import { api, type RepeatMode } from "../lib/ipc";
@@ -9,17 +9,17 @@
   import { formatDuration } from "../lib/format";
   import { notify } from "../lib/notify.svelte";
   import { ui } from "../lib/ui.svelte";
-  import { addOrSave, goToUri, nowPlayingSong, openSongMenu } from "../lib/actions";
-  import { router } from "../lib/router.svelte";
+  import { addOrSave, goToUri, nowPlayingSong, openSongMenu, saveLabel } from "../lib/actions";
+  import { routeForUri, router } from "../lib/router.svelte";
   import { likes } from "../lib/likes.svelte";
   import Cover from "./Cover.svelte";
   import SavedIcon from "./SavedIcon.svelte";
   import Slider from "./Slider.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
   import FullScreen from "./FullScreen.svelte";
+  import Volume from "./Volume.svelte";
   import { controlsBlocked, engine } from "../lib/engine.svelte";
-  import { WheelSteps, stepVolume } from "../lib/volumeWheel";
-  import { changeVolume, MAX_VOL, sayPosition, sayVolume, seekTo } from "../lib/playback";
+  import { sayPosition, seekTo } from "../lib/playback";
 
   const onerror = notify.show;
   const s = $derived(player.state);
@@ -37,7 +37,6 @@
     const uri = trackUri;
     untrack(() => { if (uri) likes.ensure([uri]); });
   });
-  let lastVolume = $state(MAX_VOL / 2);
   let full = $state(false);
 
   const run = (p: Promise<unknown>) => p.catch((e) => onerror(String(e)));
@@ -48,31 +47,6 @@
     if (router.current.name !== "lyrics") router.go({ name: "lyrics" });
     else if (router.canBack) router.back();
     else router.replace({ name: "home" });
-  }
-
-  // Scroll wheel over the speaker button or the slider: 5 % per notch.
-  let volumeArea = $state<HTMLDivElement | null>(null);
-  $effect(() => {
-    const el = volumeArea;
-    if (!el) return;
-    const steps = new WheelSteps();
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault(); // don't scroll the page behind
-      const n = steps.push(e);
-      if (!n) return;
-      changeVolume(stepVolume(player.state.volume, n, MAX_VOL));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  });
-
-  function toggleMute() {
-    if (s.volume > 0) {
-      lastVolume = s.volume;
-      changeVolume(0);
-    } else {
-      changeVolume(lastVolume || MAX_VOL / 2);
-    }
   }
 </script>
 
@@ -86,11 +60,11 @@
       </button>
       <div class="text">
         <div class="title ellipsis" data-region="player-title:text">
-          {#if s.albumUri}<button class="link" onclick={() => goToUri(s.albumUri)}>{s.title}</button>{:else}{s.title}{/if}
+          {#if s.albumUri && routeForUri(s.albumUri)}<button class="link" onclick={() => goToUri(s.albumUri)}>{s.title}</button>{:else}{s.title}{/if}
         </div>
         <div class="artists ellipsis" data-region="player-artist:text"><ArtistLinks artists={s.artists} /></div>
       </div>
-      <button class="icon heart" class:liked aria-label={liked ? "Add to playlist" : "Add to Liked Songs"}
+      <button class="icon heart" class:liked aria-label={saveLabel(s.trackUri, liked)}
         data-region="player-add" onclick={(e) => s.trackUri && addOrSave(s.trackUri, e.currentTarget)}>
         <SavedIcon saved={liked} />
       </button>
@@ -140,14 +114,7 @@
       data-region="player-devices" onclick={() => ui.togglePanel("devices")}>
       <MonitorSpeaker size={16} />
     </button>
-    <div class="volume" data-region="player-volume" bind:this={volumeArea}>
-      <button class="icon mute" aria-label={s.volume === 0 ? "Unmute" : "Mute"} data-region="player-mute" onclick={toggleMute}>
-        {#if s.volume === 0}<VolumeX size={16} />{:else if s.volume < MAX_VOL / 3}<Volume size={16} />{:else if s.volume < (MAX_VOL * 2) / 3}<Volume1 size={16} />{:else}<Volume2 size={16} />{/if}
-      </button>
-      <!-- While dragging, this computer's volume follows; another device gets only the final one. -->
-      <div class="vol"><Slider value={s.volume} max={MAX_VOL} label="Volume" says={sayVolume} knob oncommit={changeVolume}
-        oninput={(v) => { if (!s.device) changeVolume(v); }} /></div>
-    </div>
+    <Volume />
     <button class="icon side full-btn" aria-label="Enter Full screen" disabled={!s.trackUri} onclick={() => (full = true)}>
       <Maximize2 size={16} />
     </button>
@@ -211,10 +178,7 @@
   }
   .time.pos { text-align: right; }
   .right { display: flex; align-items: center; justify-content: flex-end; }
-  .volume { display: flex; align-items: center; width: 125px; }
-  .vol { width: 93px; display: flex; align-items: center; height: 12px; }
   .full-btn { margin-left: var(--sp-8); }
   .icon.heart { flex: none; width: 16px; padding: 8px 0; gap: var(--sp-8); margin-left: 22px; }
-  .mute { border-radius: 50%; }
   .cover.on { outline: none; }
 </style>

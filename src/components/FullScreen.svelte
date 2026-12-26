@@ -1,11 +1,16 @@
 <script lang="ts">
-  import { Minimize2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1 } from "@lucide/svelte";
+  import { MicVocal, Minimize2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1 } from "@lucide/svelte";
   import { api, type RepeatMode } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { formatDuration } from "../lib/format";
   import { notify } from "../lib/notify.svelte";
-  import { imageFor } from "../lib/format";
+  import { likes } from "../lib/likes.svelte";
+  import { ui } from "../lib/ui.svelte";
+  import { saveLabel, toggleLikedSong } from "../lib/actions";
+  import LyricsView from "./LyricsView.svelte";
+  import SavedIcon from "./SavedIcon.svelte";
   import Slider from "./Slider.svelte";
+  import Volume from "./Volume.svelte";
   import { onMount } from "svelte";
   import { setFullscreen } from "../lib/transport";
   import { sayPosition, seekTo } from "../lib/playback";
@@ -14,6 +19,7 @@
   let { onclose }: { onclose: () => void } = $props();
 
   const s = $derived(player.state);
+  const liked = $derived(s.trackUri ? likes.has(s.trackUri) : false);
   const run = (p: Promise<unknown>) => p.catch((e) => notify.show(String(e)));
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: "context", context: "track", track: "off" };
 
@@ -27,14 +33,22 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === "Escape") onclose(); }} />
 
-<div class="full" role="dialog" aria-label="Full screen">
+<div class="full" class:lyrics={ui.fullLyrics} role="dialog" aria-label="Full screen">
   {#if s.coverUrl}<img class="bg" src={s.coverUrl} alt="" />{/if}
-  <div class="info">
-    {#if s.coverUrl}<img class="cover" src={s.coverUrl} alt="" />{/if}
-    <div>
-      <h1>{s.title ?? ""}</h1>
-      <p>{s.artists.map((a) => a.name).join(", ")}</p>
+  <div class="top">
+    <div class="info">
+      {#if s.coverUrl}<img class="cover" src={s.coverUrl} alt="" />{/if}
+      <div class="text">
+        <h1>{s.title ?? ""}</h1>
+        <p>{s.artists.map((a) => a.name).join(", ")}</p>
+      </div>
+      {#if s.trackUri}
+        <button class="like" aria-label={liked ? "Remove from your library" : saveLabel(s.trackUri, false)} onclick={() => toggleLikedSong(s.trackUri!)}>
+          <SavedIcon saved={liked} size={28} />
+        </button>
+      {/if}
     </div>
+    {#if ui.fullLyrics}<div class="words"><LyricsView over /></div>{/if}
   </div>
   <div class="controls">
     <div class="progress">
@@ -53,28 +67,46 @@
         {#if s.repeat === "track"}<Repeat1 size={24} />{:else}<Repeat size={24} />{/if}
       </button>
     </div>
-    <button class="exit" aria-label="Exit full screen" onclick={onclose}><Minimize2 size={24} /></button>
+    <div class="side">
+      <button class:on={ui.fullLyrics} aria-label="Lyrics" aria-pressed={ui.fullLyrics} onclick={() => (ui.fullLyrics = !ui.fullLyrics)}><MicVocal size={24} /></button>
+      <Volume size={24} />
+      <button aria-label="Exit full screen" onclick={onclose}><Minimize2 size={24} /></button>
+    </div>
   </div>
 </div>
 
 <style>
   .full {
     position: fixed; inset: 0; z-index: 100; overflow: hidden;
-    display: grid; grid-template-rows: 1fr auto; padding: var(--sp-64);
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--sp-48); padding: var(--sp-64);
     background: #000; color: var(--text);
   }
   .bg { position: absolute; inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(80px) brightness(0.45); }
-  .info, .controls { position: relative; }
-  .info { align-self: end; display: flex; align-items: flex-end; gap: var(--sp-32); padding-bottom: var(--sp-48); }
-  .cover { width: min(360px, 40vh); height: min(360px, 40vh); border-radius: var(--radius-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+  .top, .controls { position: relative; min-width: 0; }
+  .top { display: flex; align-items: flex-end; gap: var(--sp-64); min-height: 0; }
+  .info { display: flex; align-items: flex-end; gap: var(--sp-32); min-width: 0; }
+  .text { min-width: 0; }
+  .cover { flex: none; width: min(360px, 40vh); height: min(360px, 40vh); border-radius: var(--radius-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
   h1 { margin: 0 0 var(--sp-8); font-size: var(--fs-3xl); line-height: var(--lh-3xl); font-weight: var(--fw-black); }
   p { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-lg); color: var(--text-2); }
+  .like { flex: none; padding: var(--sp-8); color: var(--text-2); }
+  .like:hover { color: var(--text); }
+  /* With lyrics, the song moves into a column on the left. */
+  .lyrics .info { flex: 0 0 min(360px, 40vh); flex-wrap: wrap; align-items: center; gap: var(--sp-16); }
+  .lyrics .text { flex: 1; }
+  .lyrics h1 { font-size: var(--fs-2xl); line-height: var(--lh-2xl); overflow-wrap: anywhere; }
+  .words {
+    flex: 1; min-width: 0; align-self: stretch;
+    mask-image: linear-gradient(transparent, #000 48px, #000 calc(100% - 48px), transparent);
+  }
   .progress { display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-xs); color: var(--text-2); }
   .buttons { display: flex; justify-content: center; align-items: center; gap: var(--sp-24); margin-top: var(--sp-16); }
   .buttons button { color: var(--text-2); display: grid; place-items: center; }
   .buttons button:hover { color: var(--text); }
   .buttons .on { color: var(--accent); }
   .play { width: 64px; height: 64px; border-radius: 50%; background: var(--text); color: #000 !important; }
-  .exit { position: absolute; right: 0; bottom: 12px; color: var(--text-2); }
-  .exit:hover { color: var(--text); }
+  .side { position: absolute; right: 0; bottom: 12px; display: flex; align-items: center; gap: var(--sp-16); }
+  .side > button { display: grid; place-items: center; color: var(--text-2); }
+  .side > button:hover { color: var(--text); }
+  .side > .on { color: var(--accent); }
 </style>

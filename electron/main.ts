@@ -249,6 +249,8 @@ async function createWindow(): Promise<void> {
       nodeIntegration: false,
       spellcheck: false,
       preload: join(__dirname, "preload.cjs"),
+      // The page only knows the language; dates follow LC_TIME.
+      additionalArguments: [`--region=${app.getLocaleCountryCode()}`],
     },
   });
   if (hidden) poller.setVisible(false);

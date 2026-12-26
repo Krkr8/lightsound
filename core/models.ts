@@ -150,14 +150,31 @@ export const track = (v: unknown): Track => {
     is_local: bool(o.is_local),
   };
 };
-/** Parses a track object; null for anything that is not `"type": "track"`. */
-export const trackFromValue = (v: unknown): Track | null => (obj(v).type === "track" ? track(v) : null);
+export const isEpisode = (uri: string | null | undefined): boolean => uri?.startsWith("spotify:episode:") ?? false;
+
+/** A podcast episode as a song: the podcast stands where artist and album do, without a link (there is no page for it). */
+const episode = (v: unknown): Track => {
+  const o = obj(v);
+  const show = obj(o.show);
+  const name = str(show.name);
+  const covers = images(o.images);
+  return {
+    ...track(v),
+    artists: name ? [{ id: null, name, uri: null }] : [],
+    album: { id: null, name, uri: null, images: covers.length ? covers : images(show.images) },
+  };
+};
+/** A song or podcast episode; null for anything else. */
+export const trackFromValue = (v: unknown): Track | null => {
+  const { type } = obj(v);
+  return type === "track" ? track(v) : type === "episode" ? episode(v) : null;
+};
 
 export function paging<T>(v: unknown, f: (x: unknown) => T): Paging<T> {
   const o = obj(v);
   return { items: arr(o.items).map(f), total: num(o.total), offset: num(o.offset), limit: num(o.limit), next: optStr(o.next) };
 }
-/** Like `paging`, dropping items for which `f` returns null (null entries, episodes). */
+/** Like `paging`, dropping items for which `f` returns null (null entries). */
 function compact<T>(v: unknown, f: (x: unknown) => T | null): Paging<T> {
   const p = paging(v, f);
   return { ...p, items: p.items.filter((x): x is T => x !== null) };
@@ -189,7 +206,7 @@ export const playlistItem = (v: unknown): PlaylistItem => {
   const o = obj(v);
   return { added_at: optStr(o.added_at), item: o.item ?? o.track ?? null };
 };
-/** The item as a track; null for removed items and podcast episodes. */
+/** The item as a track; null for removed items. */
 export const playlistItemTrack = (p: PlaylistItem, position: number): PlaylistTrack | null => {
   const t = trackFromValue(p.item);
   return t && { ...t, added_at: p.added_at, position };

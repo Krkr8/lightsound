@@ -194,7 +194,7 @@
   }
 </script>
 
-{#snippet status()}<ListStatus {list} {all} {query} found={rows.length} onretry={load} />{/snippet}
+{#snippet status()}<ListStatus {list} {all} {query} found={rows.length} missing={list.complete ? (list.total ?? 0) - list.items.length : 0} onretry={load} />{/snippet}
 
 {#if error}
   <div class="msg">

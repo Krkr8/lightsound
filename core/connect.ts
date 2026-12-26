@@ -7,6 +7,7 @@
  * first change and closes again soon after the last one, so nothing runs while the queue is left alone.
  */
 import { SPCLIENT } from "./metadata/client";
+import { isSong as isSongUri } from "./shuffleQueue";
 
 export const DEALER = "wss://dealer.spotify.com/";
 /** The socket closes this long after the last change. Spotify drops silent ones at about a minute anyway. */
@@ -45,7 +46,7 @@ export interface ConnectOptions {
   socket?: (url: string) => SocketLike;
 }
 
-const isSong = (t: ConnectSong) => t.uri.startsWith("spotify:track:");
+const isSong = (t: ConnectSong) => isSongUri(t.uri);
 /** Between the last song of a list and its next round. */
 const isEnd = (t: ConnectSong) => t.uri === "spotify:delimiter";
 
