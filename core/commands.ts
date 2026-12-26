@@ -3,13 +3,17 @@ import { DISK_CACHE_MB, cleanDeviceName, type SettingsStore } from "./settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
-import { playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
+import { LIKED, contextUri, likedOf, playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
+import { around } from "./playList";
+import { withListContext, type Runtime } from "./runtime";
 import { ConnectError, QueueChanged, mixed, moved, type ConnectClient, type ConnectSong, type Move } from "./connect";
 import { QUEUE_WINDOW, addedInFront, listInOrder, mix, sampleList, shuffled, songUris, stillWaiting } from "./shuffleQueue";
 import type { Token, TokenKind } from "./types";
 import type { LyricsClient } from "./lyrics";
 import type { Updater } from "./updater";
 import { APP_NAME, chooseTarget, validateClientId } from "./target";
+
+export type { Runtime };
 
 /** Tracks one browser sign-in at a time so `cancel_login` can stop it. */
 export class LoginGate {
@@ -23,22 +27,6 @@ export class LoginGate {
     this.current?.abort();
     this.current = null;
   }
-}
-
-/** Live state the poller (Task 13) and the SDK reports keep up to date. */
-export interface Runtime {
-  /** Device id of this computer's SDK player; null until it reports ready. */
-  engineDeviceId: string | null;
-  /** Another Connect device is the one playing. */
-  remoteActive: boolean;
-  /** Last state shown in the player bar. */
-  lastState: PlayerState | null;
-  /** Latest state from this computer's SDK player, kept while a remote device owns the bar. */
-  localState: PlayerState | null;
-  /** Songs last started as a plain list (Liked Songs, a shuffled queue): Spotify can't say what such a list holds. */
-  list?: string[] | null;
-  /** Songs added with "Add to queue" that haven't played yet, oldest first. */
-  added?: string[];
 }
 
 export interface Ctx {
@@ -271,6 +259,7 @@ async function restart(ctx: Ctx, list: (q: { now: string; added: string[]; rest:
     return ctx.api.playOn(t.device, playBody(null, uris, now.uri, s ? positionNow(s) : 0));
   });
   ctx.runtime.list = uris;
+  ctx.runtime.listFrom = ctx.runtime.lastState?.contextUri ?? null;
 }
 
 const effectiveName = (custom: string | null) => custom ?? APP_NAME;
@@ -352,8 +341,9 @@ export const registry: Record<string, Command> = {
   },
   /** The SDK player's state; shown in the bar only while no other device is playing. */
   report_state: async (a, ctx) => {
-    const s = a.state as PlayerState | null;
+    let s = a.state as PlayerState | null;
     if (!s || typeof s !== "object" || typeof s.playing !== "boolean" || typeof s.volume !== "number" || typeof s.positionMs !== "number") throw bad("state");
+    s = withListContext(ctx.runtime, { ...s, contextUri: contextUri(s.contextUri) });
     if (s.trackUri !== ctx.runtime.localState?.trackUri) ctx.runtime.added = stillWaiting(ctx.runtime.added, s.trackUri);
     ctx.runtime.localState = s;
     ctx.setLocalPlaying(s.playing);
@@ -371,7 +361,7 @@ export const registry: Record<string, Command> = {
   player_state: async (_a, ctx): Promise<PlayerState> =>
     ctx.runtime.lastState ?? {
       trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
-      positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null,
+      positionMs: 0, durationMs: 0, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, contextUri: null,
     },
   toggle_play: control("toggle",
     (ctx) => (ctx.runtime.lastState?.playing ? () => ctx.api.pauseOn(null) : () => ctx.api.playOn(null)), // decided now, sent in turn
@@ -395,13 +385,36 @@ export const registry: Record<string, Command> = {
     await send(ctx, t, () => ctx.api.playOn(t.device, body));
     ctx.runtime.list = null;
   },
+  /** A list of songs; one too long for a request is cut around the first song. `from`: the page they are shown on. */
   play_tracks: async (a, ctx) => {
-    const uris = strs(a, "uris");
-    if (uris.length === 0) throw new Error("Nothing to play.");
+    const all = strs(a, "uris");
+    if (all.length === 0) throw new Error("Nothing to play.");
+    const start = optStr(a, "startUri");
+    const uris = around(all, start, ctx.runtime.lastState?.shuffle ?? false);
     const t = target(ctx);
-    const body = playBody(null, uris, optStr(a, "startUri"));
-    await send(ctx, t, () => ctx.api.playOn(t.device, body));
+    await send(ctx, t, () => ctx.api.playOn(t.device, playBody(null, uris, start)));
     ctx.runtime.list = uris;
+    ctx.runtime.listFrom = contextUri(a.from);
+  },
+  /**
+   * Liked Songs as a whole. Spotify plays the collection but doesn't document it, so if it refuses, the
+   * songs known here (`uris`) go out as a list.
+   */
+  play_liked: async (a, ctx) => {
+    const start = optStr(a, "startUri");
+    const user = optStr(a, "userId");
+    const t = target(ctx);
+    if (user) {
+      try {
+        await send(ctx, t, () => ctx.api.playOn(t.device, playBody(likedOf(user), [], start)));
+        ctx.runtime.list = null;
+        return;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.kind === "http")) throw e;
+        console.warn("could not play Liked Songs as a whole:", e.message);
+      }
+    }
+    await registry.play_tracks({ uris: a.uris, startUri: start, from: LIKED }, ctx);
   },
   /**
    * Puts the upcoming songs in random order; the song that is playing carries on. Returns the first

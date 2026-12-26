@@ -93,7 +93,7 @@ describe("startSdkSession in the tray", () => {
   const g = globalThis as { window?: unknown; document?: unknown };
   afterEach(() => { delete g.window; delete g.document; });
   const state = (positionMs: number) => ({ trackUri: "a", title: "t", artists: [], album: null, albumUri: null, coverUrl: null,
-    playing: true, positionMs, durationMs: 9000, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 0, device: null });
+    playing: true, positionMs, durationMs: 9000, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 0, device: null, contextUri: null });
 
   it("a first song wakes the hidden page until it plays (Windows)", () => {
     const wakePage = vi.fn();
@@ -117,7 +117,7 @@ describe("startSdkSession in the tray", () => {
 import { isPositionOnly } from "./sdkSession";
 describe("isPositionOnly", () => {
   const s = (o = {}) => ({ trackUri: "a", title: "t", artists: [], album: null, albumUri: null, coverUrl: null, playing: true,
-    positionMs: 1000, durationMs: 9, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 10_000, device: null, ...o });
+    positionMs: 1000, durationMs: 9, volume: 1, shuffle: false, repeat: "off" as const, updatedAtMs: 10_000, device: null, contextUri: null, ...o });
   it("skips a tick that matches elapsed time", () => expect(isPositionOnly(s(), s({ positionMs: 3000, updatedAtMs: 12_000 }))).toBe(true));
   it("sends a seek", () => expect(isPositionOnly(s(), s({ positionMs: 9000, updatedAtMs: 12_000 }))).toBe(false));
   it("sends a playhead that fell behind while the song was loading", () =>

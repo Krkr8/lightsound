@@ -9,14 +9,16 @@
   import { overlayScroll } from "../lib/scrollbar";
   import Card from "../components/Card.svelte";
   import CardGrid from "../components/CardGrid.svelte";
+  import { keepScroll } from "../lib/keepScroll";
 
+  const entry = router.entry;
   /** "Show all" from a home shelf: every item of that shelf in a grid. */
   let { id }: { id: HomeSection } = $props();
   onMount(() => home.load());
   const titles: Record<HomeSection, string> = { recent: "Recently played", artists: "Your top artists", tracks: "Your top songs" };
 </script>
 
-<div class="page" use:overlayScroll>
+<div class="page" use:overlayScroll use:keepScroll={entry}>
   <h1>{titles[id]}</h1>
   <CardGrid label={titles[id]}>
     {#if id === "recent"}

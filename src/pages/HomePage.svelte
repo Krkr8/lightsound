@@ -13,7 +13,9 @@
   import Card from "../components/Card.svelte";
   import Shelf from "../components/Shelf.svelte";
   import LikedArt from "../components/LikedArt.svelte";
+  import { keepScroll } from "../lib/keepScroll";
 
+  const entry = router.entry;
   onMount(() => home.load());
 
   const recent = $derived(recentAlbums(home.history));
@@ -24,7 +26,7 @@
   );
 </script>
 
-<div class="page" use:overlayScroll>
+<div class="page" use:overlayScroll use:keepScroll={entry}>
   {#if quick.length || library.likedTotal}
     <section class="quick" aria-label="Shortcuts" data-region="home-shortcuts">
       <div class="tile">

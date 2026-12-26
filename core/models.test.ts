@@ -82,3 +82,12 @@ describe("models", () => {
     expect(s.volume).toBe(26214);
   });
 });
+
+describe("contextUri", () => {
+  it("knows albums, playlists, artists and Liked Songs, and nothing else", () => {
+    expect(m.contextUri("spotify:album:1o9mAOmNm3wT2NdyGV1Ard")).toBe("spotify:album:1o9mAOmNm3wT2NdyGV1Ard");
+    expect(m.contextUri("spotify:user:someone:playlist:37i9dQ")).toBe("spotify:playlist:37i9dQ");
+    for (const u of [m.likedOf("a.b_c"), "spotify:collection", "spotify:collection:tracks"]) expect(m.contextUri(u)).toBe(m.LIKED);
+    for (const u of [null, undefined, "", "-", "spotify:track:1", "spotify:station:playlist:1", 7]) expect(m.contextUri(u)).toBeNull();
+  });
+});

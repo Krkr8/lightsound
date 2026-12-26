@@ -59,7 +59,7 @@
   /** Back to setup: drop what belonged to the old login so it doesn't flash on the next one. */
   function loggedOut() {
     player.state = emptyState();
-    router.replace({ name: "home" });
+    router.reset();
     refreshStatus();
   }
 

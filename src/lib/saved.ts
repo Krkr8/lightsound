@@ -17,6 +17,9 @@ const SLACK = 20;
 /** Spotify couldn't be reached at all, so an old answer beats none. */
 export const isOffline = (e: unknown): boolean => String(e).includes(OFFLINE);
 
+/** It may work in a moment: no connection, a limit, or trouble at Spotify. */
+export const isTemporary = (e: unknown): boolean => isOffline(e) || /Spotify (is limiting requests|has a problem)/.test(String(e));
+
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 

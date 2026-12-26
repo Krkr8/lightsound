@@ -20,6 +20,8 @@ export interface PlayerState {
   updatedAtMs: number;
   /** Name of another Spotify Connect device that is playing; null when it's this computer. */
   device: string | null;
+  /** What it plays from: an album, playlist or artist URI, or `LIKED` (core/models.ts); null when that isn't known. */
+  contextUri: string | null;
 }
 export interface Image { url: string; width?: number | null; height?: number | null }
 export interface ArtistRef { id: string | null; name: string; uri: string | null }
@@ -208,8 +210,12 @@ export const api = {
   createPlaylist: (name: string) => invoke<PlaylistSummary>("create_playlist", { name }),
   addToPlaylist: (playlistId: string, uris: string[]) => invoke<void>("add_to_playlist", { playlistId, uris }),
   removeFromLibrary: (uris: string[]) => invoke<void>("remove_from_library", { uris }),
-  /** Plays a list of track URIs (used for Liked Songs and search results), starting at `startUri`. */
-  playTracks: (uris: string[], startUri?: string) => play("play_tracks", { uris, startUri: startUri ?? null }),
+  /** Plays a list of track URIs, starting at `startUri`. `from`: the URI of the page that shows them. */
+  playTracks: (uris: string[], startUri?: string, from?: string) =>
+    play("play_tracks", { uris, startUri: startUri ?? null, from: from ?? null }),
+  /** Plays all of Liked Songs; `uris` are the ones known here, in case Spotify wants a list. */
+  playLiked: (userId: string | undefined, uris: string[], startUri?: string) =>
+    play("play_liked", { userId: userId ?? null, uris, startUri: startUri ?? null }),
 
   // ---- Milestone 3 ----
   /** null until the player has registered with Spotify. */

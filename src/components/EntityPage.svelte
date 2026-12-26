@@ -4,6 +4,8 @@
   import { ui } from "../lib/ui.svelte";
   import { entityHeader, headerTitleSize } from "../lib/layout";
   import { overlayScroll } from "../lib/scrollbar";
+  import { keepScroll } from "../lib/keepScroll";
+  import { router } from "../lib/router.svelte";
   import { coverColor, headerColors } from "../lib/coverColor";
   import Cover from "./Cover.svelte";
 
@@ -62,6 +64,8 @@
     metaRegion?: string;
   } = $props();
 
+  const entry = router.entry;
+
   // Header colours from the cover: bright at the top fading into a dark shade of the same hue.
   let colors = $state(headerColors(null));
   $effect(() => {
@@ -104,7 +108,7 @@
   }
 </script>
 
-<div class="page" class:narrow class:flat={flat || !!color} bind:this={scroller} use:overlayScroll {onscroll}
+<div class="page" class:narrow class:flat={flat || !!color} bind:this={scroller} use:overlayScroll use:keepScroll={entry} {onscroll}
   style:--hc={hc} style:--hc-dark={hcDark} style:--spacing="{h.spacing}px"
   data-stuck={scrollTop > h.height + 96 - 64}>
   <div class="topbar" data-region="entity-topbar">

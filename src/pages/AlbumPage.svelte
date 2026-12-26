@@ -11,6 +11,7 @@
   import { router } from "../lib/router.svelte";
   import { nextOffset } from "../lib/collections";
   import { run } from "../lib/actions";
+  import { rememberName } from "../lib/nowFrom";
   import {
     albumKind, bestImage, copyrightLine, formatReleaseDate, formatTotalDuration, imageFor, releaseYear,
   } from "../lib/format";
@@ -56,6 +57,7 @@
         tracks = a.tracks?.items ?? [];
         next = a.tracks ? nextOffset(a.tracks) : null;
         likes.ensure([a.uri]);
+        rememberName(a.uri, a.name);
         const artistId = a.artists[0]?.id;
         if (artistId)
           catalogue.releases(artistId, "album,single").then(
@@ -105,11 +107,12 @@
   const saved = $derived(album ? likes.has(album.uri) : false);
   const allLoaded = $derived(!!album && next === null && tracks.length >= (album.tracks?.total ?? 0));
   const duration = $derived(tracks.reduce((sum, t) => sum + t.duration_ms, 0));
-  const isPlayingHere = $derived(player.state.playing && tracks.some((t) => t.uri === player.state.trackUri));
+  const isLoadedHere = $derived(!!album && player.state.contextUri === album.uri);
+  const isPlayingHere = $derived(player.state.playing && isLoadedHere);
 
   function playAll() {
     if (!album) return;
-    run(isPlayingHere ? api.togglePlay() : api.playContext(album.uri));
+    run(isLoadedHere ? api.togglePlay() : api.playContext(album.uri));
   }
 
   async function toggleSaved() {

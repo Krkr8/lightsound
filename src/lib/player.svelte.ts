@@ -16,6 +16,7 @@ export function emptyState(): PlayerState {
     repeat: "off",
     updatedAtMs: 0,
     device: null,
+    contextUri: null,
   };
 }
 

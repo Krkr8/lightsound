@@ -1,9 +1,13 @@
 <script lang="ts">
   import LibraryList from "../components/LibraryList.svelte";
   import LibraryChips from "../components/LibraryChips.svelte";
+  import { keepScroll } from "../lib/keepScroll";
+  import { router } from "../lib/router.svelte";
+
+  const entry = router.entry;
 </script>
 
-<div class="page">
+<div class="page" use:keepScroll={entry}>
   <h1>Your Library</h1>
   <div class="chips"><LibraryChips /></div>
   <LibraryList view="cards" />

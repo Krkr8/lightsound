@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { Volume2 } from "@lucide/svelte";
   import { library } from "../lib/library.svelte";
   import { router, type Route } from "../lib/router.svelte";
   import { ui } from "../lib/ui.svelte";
   import { mergeLibrary, type LibraryItem } from "../lib/collections";
   import { searchLibrary, sortLibrary, type LibraryView } from "../lib/librarySort";
   import { imageFor } from "../lib/format";
+  import { LIKED } from "../../core/models";
+  import { player } from "../lib/player.svelte";
   import Cover from "./Cover.svelte";
   import LikedArt from "./LikedArt.svelte";
 
@@ -16,7 +19,7 @@
   );
   const me = $derived(library.me?.display_name ?? library.me?.id ?? "");
   const liked: LibraryItem = $derived({
-    kind: "playlist", id: "liked", uri: "spotify:collection:tracks", name: "Liked Songs",
+    kind: "playlist", id: "liked", uri: LIKED, name: "Liked Songs",
     subtitle: me ? `Playlist • ${me}` : "Playlist", images: [],
   });
   const showLiked = $derived(
@@ -50,10 +53,12 @@
     {@const route = routeOf(item)}
     {@const first = i === 0}
     {@const round = item.kind === "artist"}
+    {@const from = item.uri === player.state.contextUri}
     <li>
       <button
         class="row"
         class:active={isActive(route)}
+        class:from
         title={iconOnly ? item.name : undefined}
         aria-label={iconOnly ? `${item.name}, ${item.subtitle}` : undefined}
         data-region={first ? (view === "cards" ? "libx-card" : "lib-row") : undefined}
@@ -77,6 +82,7 @@
               <span class="meta ellipsis" data-region={first ? (view === "cards" ? "libx-card-subtitle:text" : "lib-row-subtitle:text") : undefined}>{item.subtitle}</span>
             {/if}
           </span>
+          {#if from && player.state.playing && view !== "cards"}<span class="playing" role="img" aria-label="Playing"><Volume2 size={16} /></span>{/if}
         {/if}
       </button>
     </li>
@@ -94,6 +100,8 @@
   .art { flex: none; display: block; }
   .text { display: flex; flex-direction: column; min-width: 0; }
   .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
+  .from .name { color: var(--accent-hover); }
+  .playing { flex: none; margin-left: auto; padding-right: var(--sp-4); display: grid; color: var(--accent-hover); }
   .meta { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
   /* Rows scrolled out of view cost nothing. That clips what they draw to their own box, so the focus outline goes inside. */
   .list li, .compact li { content-visibility: auto; contain-intrinsic-size: auto 64px; }

@@ -251,6 +251,34 @@ describe("remote controls use the Web API on the active device", () => {
 });
 
 describe("Web API only commands aim at the SDK device", () => {
+  it("Liked Songs play as a whole, or as a list if Spotify refuses", async () => {
+    const uris = Array.from({ length: 200 }, (_, i) => `spotify:track:${i}`);
+    const whole = fake();
+    await run(whole.ctx, "play_liked", { userId: "me", uris, startUri: uris[60] });
+    expect(whole.calls).toEqual([["playOn", "dev1", { context_uri: "spotify:user:me:collection", offset: { uri: uris[60] } }]]);
+
+    let first = true;
+    const { ctx, calls } = fake({ api: { playOn: () => { if (first) { first = false; throw ApiError.http(400, ""); } } } });
+    await run(ctx, "play_liked", { userId: "me", uris, startUri: uris[60] });
+    expect((calls[1][2] as { uris: string[] }).uris).toEqual(uris.slice(41, 141));
+    expect(ctx.runtime).toMatchObject({ listFrom: "spotify:collection:tracks" });
+
+    const offline = fake({ api: { playOn: () => { throw ApiError.network("down"); } } });
+    await expect(run(offline.ctx, "play_liked", { userId: "me", uris, startUri: null })).rejects.toMatch(/reach Spotify/);
+    expect(offline.calls).toHaveLength(1);
+  });
+  it("a plain list counts as the page it was started from while one of its songs plays", async () => {
+    const { ctx, events } = fake();
+    const st = (trackUri: string, contextUri: string | null = null) => ({ playing: true, volume: 1, positionMs: 0, trackUri, contextUri });
+    await run(ctx, "play_tracks", { uris: ["spotify:track:1", "spotify:track:2"], startUri: null, from: "spotify:playlist:pl" });
+    const from = async (s: object) => { await run(ctx, "report_state", { state: s }); return (events.at(-1)![1] as PlayerState).contextUri; };
+    expect(await from(st("spotify:track:2"))).toBe("spotify:playlist:pl");
+    expect(await from(st("spotify:track:9"))).toBeNull();
+    expect(await from(st("spotify:track:2", "spotify:album:al"))).toBe("spotify:album:al");
+    expect(await from(st("spotify:track:2", "spotify:user:me:collection"))).toBe("spotify:collection:tracks");
+    await run(ctx, "play_context", { contextUri: "spotify:album:x" });
+    expect(await from(st("spotify:track:2"))).toBeNull();
+  });
   it("play_context, play_tracks, shuffle and repeat", async () => {
     const { ctx, calls, events } = fake();
     await run(ctx, "play_context", { contextUri: "spotify:album:a", trackUri: "spotify:track:t" });

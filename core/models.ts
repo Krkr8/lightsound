@@ -107,6 +107,19 @@ export interface PlayerState {
   repeat: RepeatMode;
   updatedAtMs: number;
   device: string | null;
+  /** What it plays from: the URI of an album, playlist or artist, or `LIKED`; null when that isn't known. */
+  contextUri: string | null;
+}
+
+/** Liked Songs as something to play from. Spotify reports it with the user's id in it, and accepts it only that way. */
+export const LIKED = "spotify:collection:tracks";
+export const likedOf = (userId: string): string => `spotify:user:${userId}:collection`;
+/** A context as Spotify reports it → one the interface can compare; null for plain lists and anything unknown. */
+export function contextUri(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  if (/^spotify:(user:[^:]+:)?collection(:tracks)?$/.test(raw)) return LIKED;
+  const m = /^spotify:(?:user:[^:]+:)?(album|playlist|artist):([0-9A-Za-z]+)$/.exec(raw);
+  return m && `spotify:${m[1]}:${m[2]}`;
 }
 
 export const image = (v: unknown): Image => {
@@ -283,5 +296,6 @@ export function toPlayerState(cp: CurrentPlayback, nowMs: number): PlayerState {
     repeat: cp.repeat_state === "context" ? "context" : cp.repeat_state === "track" ? "track" : "off",
     updatedAtMs: nowMs,
     device: cp.device.name,
+    contextUri: contextUri(cp.context),
   };
 }

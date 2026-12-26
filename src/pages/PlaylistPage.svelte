@@ -1,144 +1,141 @@
 <script lang="ts">
+  import { onDestroy, onMount, untrack } from "svelte";
   import { router } from "../lib/router.svelte";
-  import { untrack } from "svelte";
-  import { api, type Paging, type Playlist, type PlaylistTrack } from "../lib/ipc";
-  import { DAY, isOffline, saved } from "../lib/saved";
+  import { api, type Paging, type Playlist, type PlaylistTrack, type Track } from "../lib/ipc";
+  import { DAY, isOffline, isTemporary, saved } from "../lib/saved";
   import { player } from "../lib/player.svelte";
-  import { bestImage } from "../lib/format";
+  import { bestImage, formatTotalDuration } from "../lib/format";
   import { library } from "../lib/library.svelte";
+  import { rememberName } from "../lib/nowFrom";
+  import { run } from "../lib/actions";
+  import { BACK_FRESH_MS, SongList, type SongListSnapshot } from "../lib/songList.svelte";
   import EntityPage from "../components/EntityPage.svelte";
+  import ListStatus from "../components/ListStatus.svelte";
   import TrackTable from "../components/TrackTable.svelte";
   import TrackTools from "../components/TrackTools.svelte";
   import { filterTracks, sortTracks, type TrackSort, type TrackView } from "../lib/trackSort";
-  import { formatTotalDuration } from "../lib/format";
 
+  /** The page mounts again for every visit, so `id` never changes. */
   let { id, onerror }: { id: string; onerror: (msg: string) => void } = $props();
 
-  let playlist = $state.raw<Playlist | null>(null);
-  // Raw: the list is only ever replaced, and deep tracking of every song is slow on long lists.
-  let tracks = $state.raw<PlaylistTrack[]>([]);
-  let total = $state(0);
-  let nextOffset = $state<number | null>(0);
-  let loadingMore = $state(false);
+  /** The list as it was last time; `playlist.snapshot_id` tells whether it still is. */
+  interface KeptPlaylist { playlist: Playlist; page: Paging<PlaylistTrack> }
+  const KEEP_MS = 7 * DAY;
+  /** What this visit had, for coming back to it. */
+  interface Visit { playlist: Playlist; list: SongListSnapshot<PlaylistTrack>; sort: TrackSort; view: TrackView; query: string }
+  const entry = router.entry;
+  const back = entry.kept.get("playlist") as Visit | undefined;
+
+  let playlist = $state.raw<Playlist | null>(back?.playlist ?? null);
+  let sort = $state<TrackSort>(back?.sort ?? "custom");
+  let view = $state<TrackView>(back?.view ?? "list");
+  let query = $state(back?.query ?? "");
   /** Why the song list can't be shown, if it can't. */
   let restricted = $state<string | null>(null);
   let error = $state<string | null>(null);
-  /** Bumped on every reset so responses for an earlier visit (even of the same id) are dropped. */
-  let generation = 0;
-
-  /** The first page as it was last time; `playlist.snapshot_id` tells whether it still is. */
-  interface KeptPlaylist { playlist: Playlist; page: Paging<PlaylistTrack> }
-  const KEEP_MS = 7 * DAY;
-
-  function show(page: Paging<PlaylistTrack>) {
-    tracks = page.offset === 0 ? page.items : [...tracks, ...page.items];
-    total = page.total;
-    nextOffset = page.next ? page.offset + page.limit : null;
-  }
-
-  async function loadMore(forId: string) {
-    if (nextOffset === null || loadingMore) return;
-    const gen = generation;
-    loadingMore = true;
-    try {
-      const first = nextOffset === 0;
-      const page = await api.playlistTracks(forId, nextOffset);
-      if (gen !== generation) return;
-      show(page);
-      if (first) firstPage = page;
-      keep(forId);
-      // The backend falls back to the metadata service for followed playlists; an empty first page for a playlist
-      // that has songs means neither route could list them.
-      if (first && page.items.length === 0 && knownTotal(forId) > 0) restricted = NOT_LISTABLE;
-    } catch (e) {
-      if (gen !== generation) return;
-      if (tracks.length === 0) {
-        restricted = String(e).includes("Playback is not connected") ? NEEDS_PLAYBACK : NOT_LISTABLE;
-      } else onerror(String(e));
-      nextOffset = null;
-    } finally {
-      if (gen === generation) loadingMore = false;
-    }
-  }
+  let open = true;
+  onDestroy(() => { open = false; });
 
   const NOT_LISTABLE =
     "Spotify doesn't let apps list the songs of this playlist. You can still play it with the button above.";
   const NEEDS_PLAYBACK = "Connect artist and playlist details in Settings to see this.";
 
-  /** Song count from the library summary or the playlist itself; 0 if unknown. */
-  function knownTotal(forId: string): number {
-    return library.playlists.find((p) => p.id === forId)?.items?.total ?? (playlist?.id === forId ? playlist.items?.total : 0) ?? 0;
-  }
-
-  // Re-run only when `id` changes; everything else is read untracked to avoid a reload loop.
+  const list = new SongList<PlaylistTrack>(
+    async (offset) => {
+      try {
+        const page = await api.playlistTracks(untrack(() => id), offset);
+        // The backend falls back to the metadata service for followed playlists; an empty first page for a playlist
+        // that has songs means neither route could list them.
+        if (offset === 0 && page.items.length === 0 && knownTotal() > 0) restricted = NOT_LISTABLE;
+        return page;
+      } catch (e) {
+        if (offset === 0 && !list.items.length && !isTemporary(e)) {
+          restricted = String(e).includes("Playback is not connected") ? NEEDS_PLAYBACK : NOT_LISTABLE;
+        }
+        throw e;
+      }
+    },
+    (page) => {
+      if (page.offset === 0) firstPage = page;
+      keep();
+    },
+  );
+  if (back) list.restore(back.list);
   $effect(() => {
-    const current = id;
-    untrack(() => reset(current));
+    if (playlist && !restricted) entry.kept.set("playlist", { playlist, list: list.snapshot(), sort, view, query } satisfies Visit);
   });
 
-  /** The page and the playlist's details arrive in either order. */
+  /** Song count from the library summary or the playlist itself; 0 if unknown. */
+  const knownTotal = () => library.playlists.find((p) => p.id === id)?.items?.total ?? playlist?.items?.total ?? 0;
+
+  /** The songs and the playlist's details arrive in either order. */
   let firstPage: Paging<PlaylistTrack> | null = null;
-  function keep(forId: string) {
-    if (!playlist?.snapshot_id || playlist.id !== forId || !firstPage?.items.length) return;
-    void saved.put(`playlist ${forId}`, { playlist, page: firstPage } satisfies KeptPlaylist);
-    firstPage = null;
+  function keep() {
+    const page = list.whole() ?? firstPage;
+    if (!playlist?.snapshot_id || !firstPage?.items.length || !page) return;
+    void saved.put(`playlist ${id}`, { playlist, page } satisfies KeptPlaylist);
   }
 
-  async function reset(current: string) {
-    const gen = ++generation;
-    loadingMore = false;
-    playlist = null;
-    tracks = [];
-    total = 0;
-    nextOffset = 0;
-    restricted = null;
-    error = null;
-    firstPage = null;
-    const asked = api.playlist(current);
+  /** Searching and sorting need every song; otherwise pages load while scrolling. */
+  const all = $derived(query.trim() !== "" || sort !== "custom");
+  $effect(() => { if (all) untrack(load); });
+  function load() {
+    if (!restricted) void (all ? list.all(() => open && all && !restricted) : list.more());
+  }
+
+  onMount(async () => {
+    if (back && Date.now() - back.list.at < BACK_FRESH_MS) return;
+    const asked = api.playlist(id);
     asked.catch(() => {});
-    const old = await saved.get<KeptPlaylist>(`playlist ${current}`);
-    if (gen !== generation) return;
-    const known = old && Date.now() - old.at < KEEP_MS ? old.value : null;
-    if (known) {
-      playlist = known.playlist;
-      show(known.page);
-      // Later pages wait until it is known that this one still fits them.
-      loadingMore = true;
-    } else loadMore(current);
-    try {
-      const p = await asked;
-      if (gen !== generation) return;
-      playlist = p;
-      if (!known) return keep(current);
-      loadingMore = false;
-      if (p.snapshot_id && p.snapshot_id === known.playlist.snapshot_id) return;
-      nextOffset = 0;
-      await loadMore(current);
-    } catch (e) {
-      if (gen !== generation) return;
-      if (known && isOffline(e)) onerror(String(e));
-      else error = String(e);
-      if (known) loadingMore = false;
+    if (!back) {
+      const old = await saved.get<KeptPlaylist>(`playlist ${id}`);
+      if (!open) return;
+      if (old && Date.now() - old.at < KEEP_MS) {
+        playlist = old.value.playlist;
+        list.show(old.value.page);
+      }
     }
-  }
+    const known = playlist;
+    try {
+      if (known) {
+        // Later pages wait until it is known that what is shown still fits them.
+        const check = asked.then((p) => {
+          if (p.snapshot_id && p.snapshot_id === known.snapshot_id) return;
+          list.again();
+          load();
+        });
+        list.hold(check);
+      } else load();
+      playlist = await asked;
+      if (!known) keep();
+    } catch (e) {
+      if (known && isOffline(e)) onerror(String(e));
+      else error = String(e).replace(/^Error: /, "");
+    }
+  });
+  $effect(() => { if (playlist) rememberName(playlist.uri, playlist.name); });
 
-  const isThisContextPlaying = $derived(
-    player.state.playing && tracks.some((t) => t.uri === player.state.trackUri),
-  );
+  const rows = $derived(filterTracks(sortTracks(list.items.map((track) => ({ track, added: track.added_at ?? undefined })), sort), query));
+  const uris = $derived(rows.filter((r) => !r.track.is_local).map((r) => r.track.uri));
+  const dated = $derived(list.items.some((t) => t.added_at));
+  const duration = $derived(list.items.reduce((sum, t) => sum + t.duration_ms, 0));
 
-  function playAll() {
+  const isLoadedHere = $derived(!!playlist && player.state.contextUri === playlist.uri);
+  const isPlayingHere = $derived(player.state.playing && isLoadedHere);
+
+  function play(t?: Track) {
     if (!playlist) return;
-    if (isThisContextPlaying) api.togglePlay().catch((e) => onerror(String(e)));
-    else api.playContext(playlist.uri).catch((e) => onerror(String(e)));
+    // Untouched, Spotify plays the playlist itself; sorted or searched, what is shown here.
+    if (!all) run(api.playContext(playlist.uri, t?.uri));
+    else if (uris.length) run(api.playTracks(uris, t?.uri, playlist.uri));
   }
-
-  let sort = $state<TrackSort>("custom");
-  let view = $state<TrackView>("list");
-  let query = $state("");
-  const rows = $derived(filterTracks(sortTracks(tracks.map((track) => ({ track, added: track.added_at ?? undefined })), sort), query));
-  const dated = $derived(tracks.some((t) => t.added_at));
-  const duration = $derived(tracks.reduce((sum, t) => sum + t.duration_ms, 0));
+  function playAll() {
+    if (isPlayingHere || (isLoadedHere && !query.trim())) run(api.togglePlay());
+    else play();
+  }
 </script>
+
+{#snippet status()}<ListStatus {list} {all} {query} found={rows.length} onretry={load} />{/snippet}
 
 {#if error}
   <div class="msg">
@@ -150,17 +147,17 @@
     kind="Playlist"
     title={playlist?.name ?? ""}
     image={bestImage(playlist?.images)}
-    playing={isThisContextPlaying}
+    playing={isPlayingHere}
     canPlay={!!playlist}
     shuffle={player.state.shuffle}
     onplay={playAll}
-    onshuffle={() => api.setShuffle(!player.state.shuffle).catch((e) => onerror(String(e)))}
-    onnearend={() => { if (!restricted) loadMore(id); }}
+    onshuffle={() => run(api.setShuffle(!player.state.shuffle))}
+    onnearend={() => { if (!restricted && !all && !list.error) list.more(); }}
   >
     {#snippet meta()}
       {#if playlist?.description}<p class="desc">{playlist.description.replace(/<[^>]+>/g, "")}</p>{/if}
       <strong>{playlist?.owner.display_name ?? playlist?.owner.id ?? ""}</strong>
-      {#if total > 0}<span>• {total} {total === 1 ? "song" : "songs"}{#if nextOffset === null}, {formatTotalDuration(duration)}{/if}</span>{/if}
+      {#if list.total}<span>• {list.total} {list.total === 1 ? "song" : "songs"}{#if list.complete}, {formatTotalDuration(duration)}{/if}</span>{/if}
     {/snippet}
     {#snippet tools()}{#if !restricted}<TrackTools bind:sort bind:view bind:query />{/if}{/snippet}
     {#if restricted}
@@ -170,25 +167,30 @@
         {:else}{restricted}{/if}
       </p>
     {:else}
-      <TrackTable
-        tracks={rows.map((r) => r.track)}
-        addedAt={rows.map((r) => r.added ?? "")}
-        showAdded={dated}
-        {view}
-        regions
-        onplay={(t) => playlist && api.playContext(playlist.uri, t.uri).catch((e) => onerror(String(e)))}
-        ontoggle={() => api.togglePlay().catch((e) => onerror(String(e)))}
-      />
-      {#if loadingMore}<p class="loading">Loading songs…</p>{/if}
+      {#if all && !list.complete}{@render status()}{/if}
+      {#if rows.length}
+        <TrackTable
+          tracks={rows.map((r) => r.track)}
+          addedAt={rows.map((r) => r.added ?? "")}
+          showAdded={dated}
+          {view}
+          regions
+          onplay={play}
+          ontoggle={() => run(api.togglePlay())}
+        />
+      {/if}
+      {#if !all || list.complete}{@render status()}{/if}
     {/if}
   </EntityPage>
 {/if}
 
 <style>
   .desc { margin: 0 0 4px; flex-basis: 100%; color: rgba(255, 255, 255, 0.7); font-size: var(--fs-sm); }
-  .note, .loading { margin: 0 var(--spacing); color: var(--text-2); line-height: 1.5; font-size: var(--fs-sm); }
   .retry { text-decoration: underline; color: var(--text); }
-  .note { padding: 16px; background: rgba(0, 0, 0, 0.25); border-radius: var(--radius); max-width: 640px; }
+  .note {
+    margin: 0 var(--spacing); padding: 16px; max-width: 640px; border-radius: var(--radius); background: rgba(0, 0, 0, 0.25);
+    color: var(--text-2); line-height: 1.5; font-size: var(--fs-sm);
+  }
   .msg { padding: 64px 24px; }
   .msg p { color: var(--text-2); }
 </style>

@@ -9,6 +9,7 @@ function state(paused: boolean, repeat_mode: number): SdkState {
     duration: 200_000,
     shuffle: true,
     repeat_mode,
+    context: "spotify:playlist:pl",
     track: {
       uri: "spotify:track:t1",
       name: "Harbor Lights",
@@ -44,7 +45,7 @@ describe("sdkStateToPlayerState", () => {
   });
 
   it("a stopped state is empty but keeps the volume", () => {
-    const s = sdkStateToPlayerState({ stopped: true, paused: true, position: 0, duration: 0, shuffle: false, repeat_mode: 0, track: null }, 5, 777);
+    const s = sdkStateToPlayerState({ stopped: true, paused: true, position: 0, duration: 0, shuffle: false, repeat_mode: 0, context: null, track: null }, 5, 777);
     expect(s.trackUri).toBeNull();
     expect(s.playing).toBe(false);
     expect(s.volume).toBe(777);

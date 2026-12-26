@@ -4,6 +4,7 @@
   import { player } from "../../lib/player.svelte";
   import { queue } from "../../lib/queue.svelte";
   import { home } from "../../lib/home.svelte";
+  import { contextName } from "../../lib/nowFrom";
   import { overlayScroll } from "../../lib/scrollbar";
   import PanelHeader from "./PanelHeader.svelte";
   import QueueRow from "./QueueRow.svelte";
@@ -14,7 +15,7 @@
   onMount(() => { queue.show(player.shown.trackUri); home.load(); });
   const now = $derived(queue.data?.currently_playing ?? null);
   const upNext = $derived(queue.data?.queue ?? []);
-  const from = $derived(player.state.album);
+  const from = $derived(contextName(player.state));
 </script>
 
 <PanelHeader closeRegion="q-close">

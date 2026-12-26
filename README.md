@@ -172,6 +172,7 @@ Building the rpm needs `rpmbuild` (package `rpm`). Tests and type checks:
 ```sh
 npm test
 npm run check
+npm run test:ui        # clicks through the interface; needs Chrome or Chromium
 ```
 
 `npm run dev` serves the interface alone in a normal browser; open `/preview.html` for it with

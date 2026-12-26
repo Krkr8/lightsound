@@ -18,6 +18,7 @@
   import ArtistLinks from "../components/ArtistLinks.svelte";
   import ResultRow from "../components/ResultRow.svelte";
   import { overlayScroll } from "../lib/scrollbar";
+  import { keepScroll } from "../lib/keepScroll";
   import { entityHeader } from "../lib/layout";
   import { ui } from "../lib/ui.svelte";
 
@@ -34,10 +35,14 @@
   const ALL: SearchType[] = ["track", "artist", "album", "playlist"];
   const KEY = { track: "tracks", artist: "artists", album: "albums", playlist: "playlists" } as const;
 
-  let tab = $state<Tab>("all");
+  /** What this visit had found, for coming back to it. */
+  interface Visit { q: string; results: SearchResults; tab: Tab }
+  const back = router.entry.kept.get("search") as Visit | undefined;
+
+  let tab = $state<Tab>(back?.tab ?? "all");
   /** Results for `shownQ`. The first page of every type comes from one request; tabs reuse it. */
-  let results = $state<SearchResults | null>(null);
-  let shownQ = $state("");
+  let results = $state.raw<SearchResults | null>(back?.results ?? null);
+  let shownQ = $state(back?.q ?? "");
   let loading = $state(false);
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
@@ -77,6 +82,11 @@
     return { ...base, [key]: { ...more, items: [...current.items, ...more.items] } };
   }
 
+  $effect(() => {
+    const { route, kept } = router.entry;
+    if (results && route.name === "search" && route.q.trim() === shownQ) kept.set("search", { q: shownQ, results, tab } satisfies Visit);
+  });
+
   // Re-run only when the query changes.
   $effect(() => {
     const query = q.trim();
@@ -89,6 +99,11 @@
         shownQ = "";
         loading = false;
         error = null;
+        return;
+      }
+      if (results && query === shownQ) {
+        searchAll.cancel();
+        loading = false;
         return;
       }
       loading = true;
@@ -124,7 +139,7 @@
   const spacing = $derived(entityHeader(ui.widths.main, ui.windowHeight).spacing);
 </script>
 
-<div class="page" use:overlayScroll style:--spacing="{spacing}px" style:--home-pad-x="{spacing}px">
+<div class="page" use:overlayScroll use:keepScroll={router.entry} style:--spacing="{spacing}px" style:--home-pad-x="{spacing}px">
   {#if !q.trim()}
     <div class="center">
       <Search size={48} />
@@ -181,7 +196,7 @@
         {/if}
 
         {#if tracks.length}
-          <div class="rows" role="grid" aria-label="Search results">
+          <div class="rows" role="list" aria-label="Songs">
             {#each tracks as t, i (t.uri)}
               <ResultRow region={i === 0 ? "search-row" : undefined} image={imageFor(t.album?.images, 48)} title={t.name}
                 pill="Song" track={t} onclick={() => playInAlbum(t)} onplay={() => playInAlbum(t)}>

@@ -15,7 +15,7 @@ const track: Track = {
 const playing: PlayerState = {
   trackUri: track.uri, title: track.name, artists: [{ name: "Her's", uri: "spotify:artist:a1" }],
   album: "Invitation to Her's", albumUri: "spotify:album:al1", coverUrl: null, playing: true, positionMs: 0,
-  durationMs: 211_000, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null,
+  durationMs: 211_000, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, contextUri: null,
 };
 const labels = () => menu.items.map((i) => i.label);
 const click = () => ({ clientX: 10, clientY: 20, preventDefault: vi.fn(), stopPropagation: vi.fn() });

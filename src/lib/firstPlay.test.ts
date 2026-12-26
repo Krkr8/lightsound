@@ -4,7 +4,7 @@ import type { PlayerState } from "./ipc";
 
 const state = (o: Partial<PlayerState> = {}): PlayerState => ({
   trackUri: "spotify:track:a", title: "A", artists: [], album: null, albumUri: null, coverUrl: null, playing: true,
-  positionMs: 0, durationMs: 200_000, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, ...o,
+  positionMs: 0, durationMs: 200_000, volume: 0, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, contextUri: null, ...o,
 });
 
 function make(hidden = true) {

@@ -1,6 +1,6 @@
 import { stillWaiting } from "./shuffleQueue";
 import { toPlayerState, type CurrentPlayback, type PlayerState } from "./models";
-import type { Runtime } from "./commands";
+import { withListContext, type Runtime } from "./runtime";
 
 export const IDLE_MS = 45_000;
 export const PLAYING_MS = 60_000;
@@ -45,7 +45,7 @@ export function nextPollDelay(s: {
 export function emptyState(volume = 0, nowMs = 0): PlayerState {
   return {
     trackUri: null, title: null, artists: [], album: null, albumUri: null, coverUrl: null, playing: false,
-    positionMs: 0, durationMs: 0, volume, shuffle: false, repeat: "off", updatedAtMs: nowMs, device: null,
+    positionMs: 0, durationMs: 0, volume, shuffle: false, repeat: "off", updatedAtMs: nowMs, device: null, contextUri: null,
   };
 }
 
@@ -220,7 +220,7 @@ export class Poller {
     if (other) {
       rt.remoteActive = true;
       const before = rt.lastState?.trackUri;
-      rt.lastState = toPlayerState(other, this.now());
+      rt.lastState = withListContext(rt, toPlayerState(other, this.now()));
       if (rt.lastState.trackUri !== before) rt.added = stillWaiting(rt.added, rt.lastState.trackUri);
       if (rt.lastState.trackUri !== this.endedUri) this.endedUri = null;
       this.d.emit("player-state", rt.lastState);

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { Router } from "./router.svelte";
 
 test("starts at home with no history", () => {
@@ -82,4 +82,33 @@ test("settings is a route like any other", () => {
   r.go({ name: "settings" });
   r.back();
   expect(r.current).toEqual({ name: "liked" });
+});
+
+describe("visits", () => {
+  it("going back finds the same visit; opening the page again starts a new one", () => {
+    const r = new Router();
+    r.go({ name: "liked" });
+    const first = r.entry;
+    first.scroll = 900;
+    first.kept.set("list", [1]);
+    r.go({ name: "artist", id: "a" });
+    r.back();
+    expect(r.entry).toBe(first);
+    r.go({ name: "artist", id: "a" });
+    r.go({ name: "liked" });
+    expect(r.entry).toMatchObject({ scroll: 0 });
+    expect(r.entry.kept.size).toBe(0);
+  });
+  it("visits far back give up their data, not their place", () => {
+    const r = new Router();
+    r.go({ name: "liked" });
+    const old = r.entry;
+    old.scroll = 900;
+    old.kept.set("list", [1]);
+    for (let i = 0; i < 10; i++) r.go({ name: "album", id: String(i) });
+    expect(old.kept.size).toBe(1);
+    r.go({ name: "home" });
+    expect(old.kept.size).toBe(0);
+    expect(old.scroll).toBe(900);
+  });
 });
