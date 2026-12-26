@@ -3,10 +3,13 @@
   import { api, type AuthStatus } from "../lib/ipc";
   import { APP_NAME } from "../lib/app";
   import { isSetUp } from "../lib/auth";
+  import { openExternal } from "../lib/transport";
 
   let { status, ondone }: { status: AuthStatus; ondone: () => void } = $props();
 
   const REDIRECT = "http://127.0.0.1:8989/callback";
+  const DASHBOARD = "https://developer.spotify.com/dashboard";
+  const GUIDE = "https://github.com/Krkr8/lightsound/blob/main/docs/setup.md";
   let clientId = $state("");
   let busy = $state<null | "id" | "playback" | "library">(null);
   let error = $state<string | null>(null);
@@ -33,10 +36,14 @@
   }
 
   function copy() {
-    navigator.clipboard.writeText(REDIRECT).then(() => {
-      copied = true;
-      setTimeout(() => (copied = false), 1500);
-    });
+    navigator.clipboard.writeText(REDIRECT).then(
+      () => {
+        copied = true;
+        error = null;
+        setTimeout(() => (copied = false), 1500);
+      },
+      () => { error = "Couldn't copy. Select the address and copy it by hand."; },
+    );
   }
 </script>
 
@@ -49,8 +56,8 @@
       <li class:done={local.hasClientId}>
         <h2>1. Add your Client ID</h2>
         <p>
-          Open <strong>developer.spotify.com/dashboard</strong>, create an app, tick “Web API”, and add this redirect URI
-          exactly as shown (no trailing slash, <code class="inline">127.0.0.1</code> not <code class="inline">localhost</code>).
+          Open <button class="link here" onclick={() => openExternal(DASHBOARD)}>developer.spotify.com/dashboard</button>, create an
+          app, tick “Web API” and “Web Playback SDK”, and add this redirect URI exactly as shown (no trailing slash, <code class="inline">127.0.0.1</code> not <code class="inline">localhost</code>).
           Click <strong>Add</strong>, then <strong>Save</strong> at the bottom of the page:
         </p>
         <div class="uri">
@@ -59,7 +66,10 @@
             {#if copied}<Check size={16} />{:else}<Copy size={16} />{/if}
           </button>
         </div>
-        <p>Then paste the app's Client ID here. It stays on this computer.</p>
+        <p>
+          Then paste the app's Client ID here. It stays on this computer.
+          <button class="link" onclick={() => openExternal(GUIDE)}>Open the setup guide</button>
+        </p>
         <form onsubmit={(e) => { e.preventDefault(); step("id", () => api.saveClientId(clientId)); }}>
           <input bind:value={clientId} placeholder={local.hasClientId ? "Client ID saved. Paste a new one to replace it" : "32-character Client ID"}
             spellcheck="false" autocomplete="off" />
@@ -136,6 +146,7 @@
   .row { display: flex; align-items: center; gap: 16px; }
   .link { color: var(--text-2); text-decoration: underline; }
   .link:hover { color: var(--text); }
+  .link.here { color: var(--text); font-weight: 700; }
   .hint { margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: var(--elevated); font-size: 13px; }
   code.inline { font-size: 12px; padding: 1px 4px; border-radius: 3px; background: var(--elevated); color: var(--text); }
   .error { margin-top: 20px; padding: 12px; border-radius: 6px; background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--text); }

@@ -13,6 +13,10 @@ describe("allowPermission", () => {
     expect(allowPermission("fullscreen", "https://sdk.scdn.co", APP)).toBe(false);
     expect(allowPermission("fullscreen", "http://127.0.0.1:5556", APP)).toBe(false);
   });
+  it("allows copying text for our own origin only", () => {
+    expect(allowPermission("clipboard-sanitized-write", APP, APP)).toBe(true);
+    expect(allowPermission("clipboard-sanitized-write", "https://sdk.scdn.co", APP)).toBe(false);
+  });
   it("denies everything else", () => {
     for (const p of ["media", "geolocation", "notifications", "clipboard-read", "midi", "openExternal", "hid", ""]) {
       expect(allowPermission(p, APP, APP), p).toBe(false);

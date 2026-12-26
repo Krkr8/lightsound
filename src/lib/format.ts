@@ -6,6 +6,14 @@ export function formatDuration(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+/** A time as a screen reader should say it: "1 minute 29 seconds". */
+export function spokenTime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const parts = [[Math.floor(total / 3600), "hour"], [Math.floor((total % 3600) / 60), "minute"], [total % 60, "second"]] as const;
+  const said = parts.filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}${n === 1 ? "" : "s"}`);
+  return said.join(" ") || "0 seconds";
+}
+
 /** Spotify's "Date added" wording: "7 hours ago", "1 week ago", then the date after four weeks. */
 export function formatAddedAt(value: string, now = new Date()): string {
   const date = new Date(value);

@@ -52,32 +52,32 @@ brackets, such as [b-copy], are the findings there.
 
 **Produces:** `REQUEST_MS = 15_000` in `core/webapi.ts` and `core/metadata/client.ts`; `TOKEN_MS = 30_000` in `core/auth.ts`.
 
-- [ ] Tests: every request passes an `AbortSignal`; a request that never answers rejects as `network`, and a
+- [x] Tests: every request passes an `AbortSignal`; a request that never answers rejects as `network`, and a
   read is tried once more on a fresh connection; a stuck token refresh rejects and the next caller starts a new one.
-- [ ] Pass `signal: AbortSignal.timeout(…)` to each `fetch`. Tokens get 30 s: an answer that is thrown away may hold the
+- [x] Pass `signal: AbortSignal.timeout(…)` to each `fetch`. Tokens get 30 s: an answer that is thrown away may hold the
   only copy of the new refresh token. Rust: `reqwest::Client::builder().timeout(30 s)`.
 
 ### Task 1.2: The Windows sign-in listener [r-signin]
 
 **Files:** `src-tauri/src/signin.rs`, `src-tauri/Cargo.toml` (tokio `rt`).
 
-- [ ] Test `a_silent_connection_does_not_block_the_answer`: connect and say nothing, then send the callback on a second
+- [x] Test `a_silent_connection_does_not_block_the_answer`: connect and say nothing, then send the callback on a second
   connection; the code arrives within a second.
-- [ ] Handle each connection in a `JoinSet` task; one that sends no request line within 5 s is dropped.
+- [x] Handle each connection in a `JoinSet` task; one that sends no request line within 5 s is dropped.
 
 ### Task 1.3: Electron 45.5.0 and dependencies [s-electron, s-deps]
 
 **Files:** `package.json`, `package-lock.json`, `electron-builder.yml`, `src-tauri/Cargo.lock`, `docs/architecture.md`.
 
-- [ ] Raise castLabs Electron to `v45.5.0+wvcus`, run `npm audit fix`, `cargo update -p serde_json`.
-- [ ] Check with the real account: Widevine loads and a song plays.
+- [x] Raise castLabs Electron to `v45.5.0+wvcus`, run `npm audit fix`, `cargo update -p serde_json`.
+- [x] Check with the real account: Widevine loads and a song plays.
 
 ### Task 1.4: The setup screen [b-copy, b-setup]
 
 **Files:** `electron/security.ts`, `src/components/Onboarding.svelte`, `src/lib/ui` tests.
 
-- [ ] Test: `allowPermission("clipboard-sanitized-write", app, app)` is true and false for any other origin.
-- [ ] Name both boxes ("Web API" and "Web Playback SDK"); the dashboard address and the setup guide are buttons that open
+- [x] Test: `allowPermission("clipboard-sanitized-write", app, app)` is true and false for any other origin.
+- [x] Name both boxes ("Web API" and "Web Playback SDK"); the dashboard address and the setup guide are buttons that open
   the browser; a failed copy says "Couldn't copy. Select the address and copy it by hand."
 
 ### Task 1.5: "Recently added" in playlists [b-added]
@@ -87,18 +87,18 @@ brackets, such as [b-copy], are the findings there.
 **Produces:** `type PlaylistTrack = Track & { added_at: string | null }`; `playlist_tracks` returns `Paging<PlaylistTrack>`
 from both routes (metadata: item field 2, attribute field 2, milliseconds).
 
-- [ ] Tests: both routes keep the date; sorting by "added" puts the newest first.
-- [ ] The page shows the "Date added" column when any song has a date. `FORMAT` in `saved.ts` becomes 2.
+- [x] Tests: both routes keep the date; sorting by "added" puts the newest first.
+- [x] The page shows the "Date added" column when any song has a date. `FORMAT` in `saved.ts` becomes 2.
 
 ### Task 1.6: Errors in plain words [b-errors]
 
 **Files:** `core/webapi.ts`, `core/limitText.ts` (new; `limitMessage(until: number): string`), `src/lib/rateLimit.ts`, `src/lib/saved.ts`, `src/pages/PlaylistPage.svelte`.
 
-- [ ] Tests, exact texts: 404 with `NO_ACTIVE_DEVICE` → "No Spotify device is active. Start a song here or open Spotify on
+- [x] Tests, exact texts: 404 with `NO_ACTIVE_DEVICE` → "No Spotify device is active. Start a song here or open Spotify on
   another device."; 403 with "Restriction violated" → "Spotify doesn't allow that right now."; 5xx → "Spotify has a problem
   right now (503). Try again in a moment."; other JSON errors → "Spotify said: <message> (404)"; a limit →
   "Spotify is limiting requests until 23:10"; no connection → "Couldn't reach Spotify. Check your internet connection."
-- [ ] `isOffline(e: unknown): boolean` replaces the two searches for "Network error".
+- [x] `isOffline(e: unknown): boolean` replaces the two searches for "Network error".
 
 ### Task 1.7: Home, devices, stale data, sliders [b-chips, b-devices, b-stale, a-sliders]
 
@@ -107,10 +107,17 @@ from both routes (metadata: item field 2, attribute field 2, milliseconds).
 **Produces:** `library.freshen(): void` (loads again when the last load is over 30 minutes old); `Slider` prop
 `says?: (v: number) => string`; `spokenTime(ms: number): string`.
 
-- [ ] Remove the two chips from Home.
-- [ ] The device list is read again when the window gets the focus (at most every 5 s) and by a "Look again" button.
-- [ ] `library.freshen()` runs when the page becomes visible; Home's top lists are read again after their 12 hours.
-- [ ] Sliders say "61 percent" and "1 minute 29 seconds of 2 minutes 22 seconds".
+- [x] Remove the two chips from Home.
+- [x] The device list is read again when the window gets the focus (at most every 5 s) and by a "Look again" button.
+- [x] `library.freshen()` runs when the page becomes visible; Home's top lists are read again after their 12 hours.
+- [x] Sliders say "61 percent" and "1 minute 29 seconds of 2 minutes 22 seconds".
+
+### Task 1.8: Library calls [b-library]
+
+**Files:** `core/webapi.ts`.
+
+- [x] Test: `PUT` and `DELETE /me/library` carry `uris` in the address, 40 at a time, and have no body.
+- [x] Check with the real account, on a playlist made for it.
 
 ---
 
@@ -150,7 +157,8 @@ from both routes (metadata: item field 2, attribute field 2, milliseconds).
 
 - [ ] Tests: a short list is unchanged; a long one keeps 19 songs before the chosen one; near the end it is still 100 long;
   with shuffle on it is the chosen song and 99 random ones.
-- [ ] Liked Songs start as `spotify:user:<id>:collection`; if Spotify refuses, as a list. Check with the real account.
+- [ ] Liked Songs start as `spotify:user:<id>:collection`; if Spotify refuses, as a list. (A real account plays it, starts at
+  the song asked for, goes on in order and reports that address as the context.)
 - [ ] A sorted or searched list is sent as a list, the untouched playlist as itself.
 
 ### Task 2.4: Know what is playing [b-pause]
@@ -196,8 +204,8 @@ drop `kept`.
 `move_in_playlist { id, from, to, snapshotId }` (`PUT /playlists/{id}/items`); the last two return the new snapshot id.
 
 - [ ] Tests for paths, bodies and chunks.
-- [ ] Check all three on a playlist made for it with the real account, then delete that playlist. Find out what removing a
-  song that is there twice does.
+- [ ] Checked with a real account on 2026-12-26: all three work. Removing a song takes out every copy of it, also when
+  `positions` names one. An empty description is ignored; a single space clears it.
 
 ### Task 3.2: The playlist page [m-playlists, m-follow]
 
@@ -205,7 +213,8 @@ drop `kept`.
 
 - [ ] Own playlists: "…" with Edit details, Copy link, Delete (asks first). Clicking the title opens the same dialog.
 - [ ] Other people's: the save button of the album page.
-- [ ] A song's menu gets "Remove from this playlist". When the song is in the list more than once, the toast says how many went.
+- [ ] A song's menu gets "Remove from this playlist". When the song is in the list more than once, the entry says so before
+  the click: "Remove from this playlist (all 2 copies)".
 - [ ] Songs can be dragged into another place while the order is "Custom order" and nothing is searched for; Alt+ArrowUp/Down does the same.
 
 ### Task 3.3: Song menu and picker [m-add]
