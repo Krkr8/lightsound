@@ -36,7 +36,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.6",
-    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.28.0",
     "svelte": "^5.57.3",
