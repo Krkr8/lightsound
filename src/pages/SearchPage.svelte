@@ -6,6 +6,7 @@
   import { nextOffset, pickTopResult } from "../lib/collections";
   import { imageFor, joinArtists, releaseYear } from "../lib/format";
   import { playInAlbum, run } from "../lib/actions";
+  import { albumItem, artistItem, playlistItem } from "../lib/itemMenu";
   import { router } from "../lib/router.svelte";
   import { likes } from "../lib/likes.svelte";
   import { notify } from "../lib/notify.svelte";
@@ -172,7 +173,8 @@
             {#if top.kind === "artist"}
               {@const a = top.artist}
               <ResultRow big round region="search-top" image={imageFor(a.images, 72)} title={a.name}
-                onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}>
+                onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}
+                item={artistItem(a)}>
                 {#snippet subtitle()}Artist{/snippet}
               </ResultRow>
             {:else}
@@ -190,7 +192,8 @@
             {#each playlists as pl, i (pl.id)}
               <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageFor(pl.images, 200)}
                 region={i === 0 ? "search-card" : undefined}
-                onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))} />
+                onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))}
+                item={playlistItem(pl)} />
             {/each}
           </Shelf>
         {/if}
@@ -210,7 +213,8 @@
           <Shelf title="Artists" carousel flush onshowall={() => (tab = "artist")}>
             {#each artists as a (a.id)}
               <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
-                onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
+                onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}
+                item={artistItem(a)} />
             {/each}
           </Shelf>
         {/if}
@@ -218,7 +222,8 @@
           <Shelf title="Albums" carousel flush onshowall={() => (tab = "album")}>
             {#each albums as al (al.id)}
               <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${joinArtists(al.artists)}`} image={imageFor(al.images, 200)}
-                onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
+                onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))}
+                item={albumItem(al)} />
             {/each}
           </Shelf>
         {/if}
@@ -233,21 +238,24 @@
           <CardGrid label="Artists">
             {#each artists as a (a.id)}
               <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
-                onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
+                onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}
+                item={artistItem(a)} />
             {/each}
           </CardGrid>
         {:else if tab === "album"}
           <CardGrid label="Albums">
             {#each albums as al (al.id)}
               <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${joinArtists(al.artists)}`} image={imageFor(al.images, 200)}
-                onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
+                onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))}
+                item={albumItem(al)} />
             {/each}
           </CardGrid>
         {:else}
           <CardGrid label="Playlists">
             {#each playlists as pl (pl.id)}
               <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageFor(pl.images, 200)}
-                onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))} />
+                onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))}
+                item={playlistItem(pl)} />
             {/each}
           </CardGrid>
         {/if}

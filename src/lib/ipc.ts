@@ -38,7 +38,8 @@ export interface Track {
   is_local: boolean;
 }
 /** A song in a playlist, with when it was put there (null where Spotify doesn't say). */
-export type PlaylistTrack = Track & { added_at: string | null };
+/** `position`: its place in the playlist, counting entries that can't be shown (removed songs). */
+export type PlaylistTrack = Track & { added_at: string | null; position: number };
 export interface Paging<T> { items: T[]; total: number; offset: number; limit: number; next: string | null }
 export interface UserRef { id: string; display_name: string | null; uri: string | null }
 export interface UserProfile { id: string; display_name: string | null; images: Image[] }
@@ -209,6 +210,14 @@ export const api = {
   saveToLibrary: (uris: string[]) => invoke<void>("save_to_library", { uris }),
   createPlaylist: (name: string) => invoke<PlaylistSummary>("create_playlist", { name }),
   addToPlaylist: (playlistId: string, uris: string[]) => invoke<void>("add_to_playlist", { playlistId, uris }),
+  /** An empty description clears it. */
+  editPlaylist: (id: string, name: string, description: string) => invoke<void>("edit_playlist", { id, name, description }),
+  /** Takes out every copy of these songs. Both answer with the playlist's new version. */
+  removeFromPlaylist: (id: string, uris: string[], snapshotId: string | null) =>
+    invoke<string | null>("remove_from_playlist", { id, uris, snapshotId }),
+  moveInPlaylist: (id: string, from: number, to: number, snapshotId: string | null) =>
+    invoke<string | null>("move_in_playlist", { id, from, to, snapshotId }),
+  track: (id: string) => invoke<Track>("track", { id }),
   removeFromLibrary: (uris: string[]) => invoke<void>("remove_from_library", { uris }),
   /** Plays a list of track URIs, starting at `startUri`. `from`: the URI of the page that shows them. */
   playTracks: (uris: string[], startUri?: string, from?: string) =>
@@ -222,6 +231,11 @@ export const api = {
   engineStatus: () => invoke<EngineStatus | null>("engine_status"),
   updateSettings: (patch: { closeToTray?: boolean; diskCacheMb?: number }) =>
     invoke<Settings>("update_settings", { closeToTray: patch.closeToTray ?? null, diskCacheMb: patch.diskCacheMb ?? null }),
+  /** The Spotify link the app was opened with, once. */
+  takeLink: () => invoke<string | null>("take_link"),
+  /** Whether the desktop opens Spotify links here; null where that can't be chosen. */
+  opensLinks: () => invoke<boolean | null>("opens_links"),
+  openLinksHere: () => invoke<boolean | null>("open_links_here"),
   restartApp: () => invoke<void>("restart_app"),
   /** Renames this computer in Spotify Connect ("" = default). The player is recreated under the new name. */
   renameDevice: (name: string) => invoke<Settings>("rename_device", { name }),
@@ -249,6 +263,8 @@ export const events = {
   onEngineCommand: (cb: (c: EngineCommand) => void): Promise<() => void> => listen<EngineCommand>("engine-command", cb),
   onDeviceRenamed: (cb: (name: string) => void): Promise<() => void> =>
     listen<{ name: string }>("device-renamed", (p) => cb(p.name)),
+  /** A Spotify link was opened while the app runs: `takeLink` has it. */
+  onLink: (cb: () => void) => listen<null>("open-link", cb),
   /** Spotify is limiting requests until `until` (ms epoch). */
   onRateLimited: (cb: (until: number) => void): Promise<() => void> =>
     listen<{ until: number }>("rate-limited", (p) => cb(p.until)),

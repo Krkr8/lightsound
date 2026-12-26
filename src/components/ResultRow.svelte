@@ -2,6 +2,7 @@
   import { Ellipsis, Play } from "@lucide/svelte";
   import { likes } from "../lib/likes.svelte";
   import { addOrSave, openSongMenu, openSongMenuAt } from "../lib/actions";
+  import { openItemMenu, type Item } from "../lib/itemMenu";
   import type { Track } from "../lib/ipc";
   import Cover from "./Cover.svelte";
   import SavedIcon from "./SavedIcon.svelte";
@@ -11,7 +12,7 @@
    * A row of Spotify's search list: 64 px (top result: 104 px with a 72 px image), image, title,
    * "Type • Artist" line, a type pill, and for songs an add button and the song menu.
    */
-  let { image, round = false, title, subtitle, pill, track, big = false, onclick, onplay, region }: {
+  let { image, round = false, title, subtitle, pill, track, big = false, onclick, onplay, item, region }: {
     image?: string | null;
     round?: boolean;
     title: string;
@@ -20,6 +21,8 @@
     /** The song, if this is one: right-click opens its menu, and list rows get the add and "…" buttons. */
     track?: Track;
     big?: boolean;
+    /** What it stands for, if it isn't a song. */
+    item?: Item;
     onclick: () => void;
     onplay?: () => void;
     region?: string;
@@ -32,7 +35,7 @@
 
 <!-- The title's button covers the whole row (see .title::after); the links and other buttons lie on top of it. -->
 <div class="row" class:big role={big ? "group" : "listitem"} aria-label={big ? "Top result" : undefined} data-region={region}
-  oncontextmenu={(e) => openSongMenu(e, track ?? null)}>
+  oncontextmenu={(e) => { if (item) openItemMenu(e, item); else openSongMenu(e, track ?? null); }}>
   <span class="media" class:round data-region={r("-media")}>
     <Cover src={image} {size} radius={round ? size / 2 : 4} />
     {#if onplay && !big}<span class="play"><Play size={16} fill="currentColor" /></span>{/if}

@@ -87,6 +87,21 @@ export class LikesStore {
       .finally(() => uris.forEach((u) => this.#inFlight.delete(u)));
   }
 
+  /** Saves or removes several songs at once, like `toggle`. Returns how many that changed. */
+  async set(uris: string[], isSaved: boolean): Promise<number> {
+    const before = uris.map((u) => [u, this.#saved.get(u)] as const).filter(([, was]) => was !== isSaved);
+    if (!before.length) return 0;
+    const changed = before.map(([u]) => u);
+    this.mark(changed, isSaved);
+    try {
+      await (isSaved ? api.saveToLibrary(changed) : api.removeFromLibrary(changed));
+      return changed.length;
+    } catch (e) {
+      for (const [u, was] of before) if (was === undefined) this.#saved.delete(u); else this.#saved.set(u, was);
+      throw e;
+    }
+  }
+
   /** Saves or removes `uri`, updating the UI first and undoing that if the request fails. */
   async toggle(uri: string): Promise<boolean> {
     const next = !this.has(uri);

@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { api, type Artist, type PlaylistSummary, type SavedAlbum, type UserProfile } from "./ipc";
 import { home } from "./home.svelte";
 import { likes } from "./likes.svelte";
@@ -126,10 +127,21 @@ export class LibraryStore {
       ? [artist, ...this.artists.filter((a) => a.uri !== artist.uri)]
       : this.artists.filter((a) => a.uri !== artist.uri);
   }
-  songLiked(isSaved: boolean): void {
+  songLiked(isSaved: boolean, count = 1): void {
     this.#liked = null;
     likes.distrust();
-    if (this.likedTotal !== null) this.likedTotal = Math.max(0, this.likedTotal + (isSaved ? 1 : -1));
+    if (this.likedTotal !== null) this.likedTotal = Math.max(0, this.likedTotal + (isSaved ? count : -count));
+  }
+  playlistSaved(playlist: PlaylistSummary, isSaved: boolean): void {
+    this.playlists = isSaved
+      ? [playlist, ...this.playlists.filter((p) => p.id !== playlist.id)]
+      : this.playlists.filter((p) => p.id !== playlist.id);
+  }
+  /** Names and descriptions changed here, until the page has them from Spotify. */
+  readonly edits = new SvelteMap<string, { name: string; description: string }>();
+  playlistEdited({ id, name, description }: { id: string; name: string; description: string }): void {
+    this.edits.set(id, { name, description });
+    this.playlists = this.playlists.map((p) => (p.id === id ? { ...p, name, description } : p));
   }
 }
 

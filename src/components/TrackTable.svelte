@@ -5,6 +5,9 @@
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
   import { addOrSave, goToUri, openSongMenu, openSongMenuAt } from "../lib/actions";
+  import type { MenuItem } from "../lib/menu.svelte";
+  import { RowDrag } from "../lib/rowDrag.svelte";
+  import { NONE, select, selectAll, type Selection } from "../lib/selection";
   import { formatAddedAt, formatDuration, imageFor } from "../lib/format";
   import { trackColumns } from "../lib/layout";
   import { visibleRange } from "../lib/virtualRows";
@@ -28,6 +31,9 @@
     regions = false,
     extra,
     extraLabel = "",
+    songMenu,
+    onmove,
+    mark,
   }: {
     tracks: Track[];
     onplay: (t: Track) => void;
@@ -50,9 +56,31 @@
     /** Text for a middle column instead of album/date (e.g. play counts); not shown when narrow. */
     extra?: (t: Track) => string;
     extraLabel?: string;
+    /** Entries this page adds to the menu of the picked songs. */
+    songMenu?: (songs: Track[]) => MenuItem[];
+    /** Songs can be put in another order: a row was dragged (or moved with Alt and the arrow keys) to another place. */
+    onmove?: (from: number, to: number) => void;
+    /** A song to pick and scroll to when the list is first shown, by URI. */
+    mark?: string;
   } = $props();
 
-  let selected = $state<string | null>(null);
+  let sel = $state.raw<Selection>(NONE);
+  // Rows are picked by number: another order or a search ends that, more songs at the end don't.
+  let before: Track[] = [];
+  $effect.pre(() => {
+    const now = tracks;
+    untrack(() => {
+      if (![...sel.picked].every((i) => now[i]?.uri === before[i]?.uri)) sel = NONE;
+      before = now;
+    });
+  });
+  const picked = () => [...sel.picked].sort((a, b) => a - b).map((i) => tracks[i]);
+  /** The songs a menu on row `i` is for: all that are picked, if it is one of them. */
+  function menuSongs(i: number): Track[] {
+    if (!sel.picked.has(i)) sel = select(NONE, i);
+    return picked();
+  }
+  const more = (songs: Track[]) => songMenu && (() => songMenu(songs));
   let width = $state(762);
 
   // Long lists (Liked Songs, big playlists) render only the rows on screen, between two spacers.
@@ -126,6 +154,35 @@
     return at < start ? Math.min(start + OVERSCAN, end - 1) : Math.max(end - 1 - OVERSCAN, start);
   });
   const rowAt = (i: number) => table?.querySelector<HTMLElement>(`[aria-rowindex="${headerRows + i + 1}"]`);
+  // Coming from a link to a song: that one is picked and in view.
+  let marked = false;
+  $effect(() => {
+    const i = mark && !marked ? tracks.findIndex((t) => t.uri === mark) : -1;
+    if (i < 0) return;
+    marked = true;
+    untrack(() => { sel = select(NONE, i); at = i; void tick().then(() => rowAt(i)?.scrollIntoView({ block: "center" })); });
+  });
+
+  const drag = new RowDrag({
+    table: () => table,
+    scroller: () => scrollParent(table!),
+    top: () => topSpacer!.getBoundingClientRect().top,
+    rowHeight: () => pitch,
+    count: () => tracks.length,
+    drop: (from, to) => move(from, to),
+  });
+  $effect(() => drag.stop);
+  let said = $state("");
+  /** The focus goes along: the row is drawn anew at its place. */
+  function move(from: number, to: number) {
+    const name = tracks[from].name;
+    onmove?.(from, to);
+    before = tracks; // the picked row moved along
+    sel = select(NONE, to);
+    said = `${name}, position ${to + 1} of ${tracks.length}`;
+    void tick().then(() => moveTo(to));
+  }
+
   async function moveTo(i: number) {
     if (!table) return;
     at = i;
@@ -146,7 +203,34 @@
     else if (bottom > page.bottom - EDGE) scroller.scrollTop += bottom - page.bottom + EDGE;
   }
   function tableKey(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || !tracks.length || !table) return;
+    if (!tracks.length || !table) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Escape" && (drag.now || sel.picked.size)) {
+      if (drag.now) drag.stop();
+      else sel = NONE;
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      sel = selectAll(tracks.length);
+      return;
+    }
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    const to1 = stop + step;
+    if (e.altKey && step && !mod && !e.shiftKey && onmove) {
+      e.preventDefault();
+      if (to1 < 0 || to1 >= tracks.length) return;
+      move(stop, to1);
+      return;
+    }
+    if (e.shiftKey && step && !mod && !e.altKey) {
+      e.preventDefault();
+      if (to1 < 0 || to1 >= tracks.length) return;
+      sel = select(sel.anchor === null ? select(NONE, stop) : sel, to1, { shift: true });
+      void moveTo(to1);
+      return;
+    }
+    if (mod || e.altKey || e.shiftKey) return;
     const screen = Math.max(1, Math.floor(scrollParent(table).clientHeight / pitch) - 3);
     const to = { ArrowDown: stop + 1, ArrowUp: stop - 1, PageDown: stop + screen, PageUp: stop - screen, Home: 0, End: tracks.length - 1 }[e.key];
     if (to === undefined) return;
@@ -182,16 +266,21 @@
   const cover = $derived(showCover && !compact);
   const r = (name: string, i = 0) => (regions && i === 0 ? name : undefined);
 
-  function rowKey(e: KeyboardEvent, t: Track, ok: boolean) {
-    if (e.key === "Enter" && ok) onplay(t);
+  function rowKey(e: KeyboardEvent, t: Track, i: number, ok: boolean) {
+    // Enter on one of the row's buttons presses that button.
+    if (e.key === "Enter" && ok && e.target === e.currentTarget) onplay(t);
     else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault();
-      openSongMenuAt(e.currentTarget as HTMLElement, t);
+      const songs = menuSongs(i);
+      openSongMenuAt(e.currentTarget as HTMLElement, songs, more(songs));
     }
   }
 </script>
 
-<div class="table" class:compact role="grid" tabindex="-1" aria-rowcount={tracks.length + headerRows} aria-label="Songs"
+<svelte:window onblur={drag.stop} />
+
+<div class="table" class:compact class:dragging={drag.now} role="grid" tabindex="-1" aria-rowcount={tracks.length + headerRows} aria-label="Songs"
+  aria-multiselectable="true" onpointermove={(e) => drag.move(e)} onpointerup={(e) => drag.up(e)} onpointercancel={drag.stop}
   bind:clientWidth={width} bind:this={table} onkeydown={tableKey}>
   {#if showHeader}
     <div class="row head" role="row" aria-rowindex={1} style:grid-template-columns={template} data-region={r("tl-header")}>
@@ -212,19 +301,22 @@
     <div
       class="row"
       class:current
-      class:selected={selected === t.uri + i}
+      class:selected={sel.picked.has(i)}
+      class:held={drag.now?.from === i}
       class:disabled={!ok}
       role="row"
       aria-rowindex={headerRows + i + 1}
+      aria-selected={sel.picked.has(i)}
       tabindex={tab}
       onfocusin={() => (at = i)}
       style:grid-template-columns={template}
       title={ok ? "" : "This song can't be played here"}
       data-region={r("row", i)}
-      onclick={() => (selected = t.uri + i)}
+      onclick={(e) => (sel = select(sel, i, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }))}
+      onpointerdown={(e) => { if (onmove) drag.down(e, i); }}
       ondblclick={() => ok && onplay(t)}
-      onkeydown={(e) => rowKey(e, t, ok)}
-      oncontextmenu={(e) => openSongMenu(e, t)}
+      onkeydown={(e) => rowKey(e, t, i, ok)}
+      oncontextmenu={(e) => { const songs = menuSongs(i); openSongMenu(e, songs, more(songs)); }}
     >
       {#snippet playButton()}
         <button class="hover-play" tabindex={tab} aria-label={current && player.state.playing ? "Pause" : `Play ${t.name}`} disabled={!ok}
@@ -269,19 +361,24 @@
         {/if}
         <span class="dur" data-region={r("row-duration:text", i)}>{formatDuration(t.duration_ms)}</span>
         <button class="more" tabindex={tab} aria-label="More options for {t.name}"
-          onclick={(e) => { e.stopPropagation(); openSongMenuAt(e.currentTarget, t); }} ondblclick={(e) => e.stopPropagation()}>
+          onclick={(e) => { e.stopPropagation(); const songs = menuSongs(i); openSongMenuAt(e.currentTarget, songs, more(songs)); }} ondblclick={(e) => e.stopPropagation()}>
           <Ellipsis size={16} />
         </button>
       </span>
     </div>
   {/each}
   <div class="spacer" aria-hidden="true" style:height="{range.padBottom}px"></div>
+  {#if drag.now && topSpacer}
+    <div class="drop" aria-hidden="true" style:top="{topSpacer.offsetTop + drag.now.gap * pitch - 1}px"></div>
+    <div class="ghost ellipsis" aria-hidden="true" style:left="{drag.now.x + 12}px" style:top="{drag.now.y + 8}px">{tracks[drag.now.from]?.name}</div>
+  {/if}
 </div>
+{#if onmove}<span class="sr" role="status">{said}</span>{/if}
 
 <style>
   /* Measured: rows 56 px (compact 32), 16 px padding and gaps, 1 px transparent borders, 4 px radius;
      columns 16px | 4fr | 2fr | 2fr | minmax(120px, 1fr); last cell = add (16) · duration · more (16). */
-  .table { margin: 0 var(--spacing, 24px); padding-bottom: var(--sp-24); border: 1px solid transparent; }
+  .table { position: relative; margin: 0 var(--spacing, 24px); padding-bottom: var(--sp-24); border: 1px solid transparent; }
   .table:focus { outline: none; } /* focus only lands here when a focused row scrolls away */
   .row {
     display: grid; gap: var(--sp-16); align-items: center;
@@ -304,7 +401,15 @@
   }
   .row:not(.head):hover, .row:focus-visible { background: var(--tinted); }
   .row.selected { background: rgba(255, 255, 255, 0.3); }
-  .row.disabled { opacity: 0.4; }
+  .row.disabled, .row.held { opacity: 0.4; }
+  .dragging { cursor: grabbing; }
+  .dragging .row { pointer-events: none; }
+  .drop { position: absolute; left: 0; right: 0; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+  .ghost {
+    position: fixed; z-index: 60; max-width: 260px; padding: 6px 12px; border-radius: var(--radius-sm); background: #282828; color: var(--text);
+    font-size: var(--fs-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); pointer-events: none;
+  }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .num {
     width: 16px; justify-content: center; position: relative;
     color: var(--text-2); font-size: var(--fs-md); line-height: var(--lh-md); font-variant-numeric: tabular-nums;
@@ -321,7 +426,7 @@
   .compact .text { flex-direction: row; align-items: baseline; gap: var(--sp-8); }
   .name { font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-medium); color: var(--text); }
   .artists { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
-  .row:hover .artists, .row:hover .muted, .row.selected .artists { color: var(--text); }
+  .row:hover .artists, .row:hover .muted, .row.selected .artists, .row.selected .muted, .row.selected .dur { color: var(--text); }
   .e {
     display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px;
     border-radius: 2px; background: var(--text-2); color: #000; font-size: 9px; font-weight: 700; vertical-align: 1px;

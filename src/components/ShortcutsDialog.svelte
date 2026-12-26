@@ -25,7 +25,7 @@
       <section>
         <h3>{section.title}</h3>
         <dl>
-          {#each section.items as item (item.action)}
+          {#each section.items as item (item.label)}
             <div class="row">
               <dt>{item.label}</dt>
               <dd>

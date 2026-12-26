@@ -7,6 +7,8 @@
   import { library } from "../lib/library.svelte";
   import { imageFor } from "../lib/format";
   import Cover from "./Cover.svelte";
+  import { parseLink } from "../../core/links";
+  import { openLink } from "../lib/actions";
   import UpdateButton from "./UpdateButton.svelte";
 
   let query = $state("");
@@ -17,6 +19,12 @@
   function commit(value: string) {
     clearTimeout(timer);
     timer = undefined;
+    const link = parseLink(value);
+    if (link) {
+      query = router.current.name === "search" ? router.current.q : "";
+      void openLink(link);
+      return;
+    }
     const route = { name: "search" as const, q: value };
     if (router.current.name === "search") router.replace(route);
     else router.go(route);
@@ -24,6 +32,7 @@
   function oninput(value: string) {
     query = value;
     clearTimeout(timer);
+    if (parseLink(value)) return commit(value); // a pasted Spotify link opens what it points to
     timer = setTimeout(() => commit(value), 300);
   }
   function clear() {

@@ -6,7 +6,6 @@
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
   import { plays } from "../lib/plays.svelte";
-  import { library } from "../lib/library.svelte";
   import { notify } from "../lib/notify.svelte";
   import { router } from "../lib/router.svelte";
   import { nextOffset } from "../lib/collections";
@@ -18,7 +17,7 @@
   import Chips from "../components/Chips.svelte";
   import Shelf from "../components/Shelf.svelte";
   import EntityPage from "../components/EntityPage.svelte";
-  import { menu } from "../lib/menu.svelte";
+  import { albumItem, openItemMenuAt, toggleSaved, type Item } from "../lib/itemMenu";
 
   let { id }: { id: string } = $props();
 
@@ -146,23 +145,7 @@
     run(isLoadedHere ? api.togglePlay() : api.playContext(artist.uri));
   }
 
-  function artistMenu(e: MouseEvent) {
-    if (!artist) return;
-    const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu.open({ clientX: b.left, clientY: b.bottom }, [
-      { label: following ? "Unfollow" : "Follow", action: toggleFollow },
-    ], e.currentTarget as HTMLElement);
-  }
-
-  async function toggleFollow() {
-    if (!artist) return;
-    try {
-      const now = await likes.toggle(artist.uri);
-      library.artistFollowed(artist, now);
-    } catch (e) {
-      notify.error(e);
-    }
-  }
+  const item = $derived<Item | null>(artist && { kind: "artist", id: artist.id, uri: artist.uri, name: artist.name });
 </script>
 
 {#if error}
@@ -191,8 +174,8 @@
     {/snippet}
     {#snippet actions()}
       {#if artist}
-        <button class="follow" aria-pressed={following} data-region="artist-follow" onclick={toggleFollow}>{following ? "Following" : "Follow"}</button>
-        <button class="more-act" aria-label="More options for {artist.name}" onclick={artistMenu}><Ellipsis size={32} /></button>
+        <button class="follow" aria-pressed={following} data-region="artist-follow" onclick={() => item && toggleSaved(item)}>{following ? "Following" : "Follow"}</button>
+        <button class="more-act" aria-label="More options for {artist.name}" onclick={(e) => item && openItemMenuAt(e.currentTarget, item)}><Ellipsis size={32} /></button>
       {/if}
     {/snippet}
 
@@ -226,7 +209,8 @@
           {#each releases as al, i (al.id)}
             <Card title={al.name} subtitle={`${releaseYear(al.release_date)} • ${albumKind(al)}`} image={imageFor(al.images, 200)}
               region={i === 0 ? "artist-card" : undefined}
-              onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
+              onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))}
+              item={albumItem(al)} />
           {/each}
         </Shelf>
         {#if hasMoreReleases}

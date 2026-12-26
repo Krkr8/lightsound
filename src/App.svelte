@@ -17,8 +17,12 @@
   import { ui } from "./lib/ui.svelte";
   import ContextMenu from "./components/ContextMenu.svelte";
   import AddMenu from "./components/AddMenu.svelte";
+  import ConfirmDialog from "./components/ConfirmDialog.svelte";
+  import EditPlaylistDialog from "./components/EditPlaylistDialog.svelte";
+  import { editPlaylist } from "./lib/dialogs.svelte";
   import { addMenu } from "./lib/addMenu.svelte";
-  import { createPlaylist } from "./lib/actions";
+  import { createPlaylist, openLink } from "./lib/actions";
+  import { parseLink } from "../core/links";
   import { installTooltips } from "./lib/tooltip";
   import TopBar from "./components/TopBar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -87,6 +91,7 @@
       events.onRateLimited((until) => {
         if (until !== shownLimit) { shownLimit = until; showError(limitMessage(until)); }
       }),
+      events.onLink(() => { if (ready) void openGivenLink(); }),
       events.onAuthRevoked(() => {
         showError("Your Spotify library access expired. Connect your library again.");
         refreshStatus();
@@ -131,6 +136,13 @@
     if (ready && page.visible) untrack(() => library.freshen());
   });
 
+  // A Spotify link opened on the desktop, before or after the app started.
+  async function openGivenLink() {
+    const link = parseLink((await api.takeLink().catch(() => null)) ?? "");
+    if (link) void openLink(link);
+  }
+  $effect(() => { if (ready) untrack(openGivenLink); });
+
   // The Spotify player lives in this window while the app is set up (inside Electron only).
   $effect(() => {
     if (ready) return startSdkSession();
@@ -173,7 +185,7 @@
           {:else if route.name === "liked"}
             <LikedPage />
           {:else if route.name === "album"}
-            <AlbumPage id={route.id} />
+            <AlbumPage id={route.id} song={route.song} />
           {:else if route.name === "artist"}
             <ArtistPage id={route.id} />
           {:else if route.name === "section"}
@@ -201,6 +213,8 @@
 
 <ContextMenu />
 {#if addMenu.current}<AddMenu />{/if}
+<ConfirmDialog />
+{#if editPlaylist.current}<EditPlaylistDialog />{/if}
 {#if notify.message}<div class="toast" role="status">{notify.message}</div>{/if}
 
 <style>

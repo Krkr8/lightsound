@@ -1,4 +1,4 @@
-export type Route = { name: "home" } | { name: "playlist"; id: string } | { name: "search"; q: string } | { name: "library" } | { name: "liked" } | { name: "album"; id: string } | { name: "artist"; id: string } | { name: "settings" } | { name: "section"; id: HomeSection } | { name: "lyrics" };
+export type Route = { name: "home" } | { name: "playlist"; id: string } | { name: "search"; q: string } | { name: "library" } | { name: "liked" } | { name: "album"; id: string; /** A song to mark, by URI. */ song?: string } | { name: "artist"; id: string } | { name: "settings" } | { name: "section"; id: HomeSection } | { name: "lyrics" };
 export type HomeSection = "recent" | "artists" | "tracks";
 
 export function routeForUri(uri: string): Route | null {

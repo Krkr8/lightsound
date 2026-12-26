@@ -8,6 +8,7 @@
   import { recentAlbums } from "../lib/collections";
   import { imageFor, joinArtists } from "../lib/format";
   import { openSongMenu, playInAlbum, run } from "../lib/actions";
+  import { albumItem, artistItem, playlistItem } from "../lib/itemMenu";
   import { overlayScroll } from "../lib/scrollbar";
   import Cover from "../components/Cover.svelte";
   import Card from "../components/Card.svelte";
@@ -53,7 +54,8 @@
     <Shelf title="Recently played" carousel flush region="shelf" onshowall={() => router.go({ name: "section", id: "recent" })}>
       {#each recent as al, i (al.uri)}
         <Card title={al.name} subtitle="Album" image={imageFor(al.images, 200)} region={i === 0 ? "card" : undefined}
-          onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))} />
+          onclick={() => router.go({ name: "album", id: al.id })} onplay={() => run(api.playContext(al.uri))}
+          item={albumItem(al)} />
       {/each}
     </Shelf>
   {/if}
@@ -62,7 +64,8 @@
     <Shelf title="Your top artists" carousel flush onshowall={() => router.go({ name: "section", id: "artists" })}>
       {#each home.topArtists as a (a.id)}
         <Card title={a.name} subtitle="Artist" image={imageFor(a.images, 200)} round
-          onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))} />
+          onclick={() => router.go({ name: "artist", id: a.id })} onplay={() => run(api.playContext(a.uri))}
+          item={artistItem(a)} />
       {/each}
     </Shelf>
   {/if}
@@ -81,7 +84,8 @@
     <Shelf title="Your playlists" carousel flush onshowall={() => router.go({ name: "library" })}>
       {#each library.playlists as pl (pl.id)}
         <Card title={pl.name} subtitle={`By ${pl.owner.display_name ?? pl.owner.id}`} image={imageFor(pl.images, 200)}
-          onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))} />
+          onclick={() => router.go({ name: "playlist", id: pl.id })} onplay={() => run(api.playContext(pl.uri))}
+          item={playlistItem(pl)} />
       {/each}
     </Shelf>
   {/if}

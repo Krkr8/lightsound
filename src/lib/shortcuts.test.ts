@@ -37,7 +37,9 @@ describe("matchShortcut", () => {
 
 describe("SHORTCUT_SECTIONS", () => {
   it("lists every action once", () => {
-    const all = SHORTCUT_SECTIONS.flatMap((s) => s.items.map((i) => i.action));
-    expect(new Set(all).size).toBe(all.length);
+    const all = SHORTCUT_SECTIONS.flatMap((s) => s.items);
+    const actions = all.map((i) => i.action).filter((a) => a !== null);
+    expect(new Set(actions).size).toBe(actions.length);
+    expect(new Set(all.map((i) => i.label)).size).toBe(all.length);
   });
 });

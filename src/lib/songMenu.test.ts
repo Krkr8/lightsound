@@ -28,7 +28,7 @@ describe("song menu", () => {
     openSongMenu(e as unknown as MouseEvent, track);
     expect(e.preventDefault).toHaveBeenCalled();
     expect(menu.current).toMatchObject({ x: 10, y: 20 });
-    expect(labels()).toEqual(["Add to queue", "Go to artist", "Go to album", "Save to your Liked Songs"]);
+    expect(labels()).toEqual(["Add to queue", "Add to playlist…", "Go to artist", "Go to album", "Save to your Liked Songs", "Copy link"]);
   });
 
   it("is the same for the song in the player as for that song in a list", () => {
@@ -38,15 +38,23 @@ describe("song menu", () => {
 
   it("can't queue a local file that is playing", () => {
     const song = nowPlayingSong({ ...playing, trackUri: "spotify:local:a:b:c:1", artists: [{ name: "Me", uri: "" }], albumUri: null })!;
-    expect(trackMenu(song).map((i) => [i.label, i.disabled])).toEqual([["Add to queue", true], ["Save to your Liked Songs", true]]);
+    expect(trackMenu(song).map((i) => [i.label, i.disabled])).toEqual([["Add to queue", true], ["Add to playlist…", true], ["Save to your Liked Songs", true], ["Copy link", true]]);
   });
 
   it("learns whether the song is liked while it is open", async () => {
     const liked = { ...track, uri: "spotify:track:liked" };
     openSongMenu(click() as unknown as MouseEvent, liked);
-    expect(labels().at(-1)).toBe("Save to your Liked Songs");
+    expect(labels()).toContain("Save to your Liked Songs");
     await vi.waitFor(() => expect(likes.has(liked.uri)).toBe(true));
-    expect(labels().at(-1)).toBe("Remove from your Liked Songs");
+    expect(labels()).toContain("Remove from your Liked Songs");
+  });
+
+  it("works on several songs, with what the page adds", () => {
+    const other = { ...track, uri: "spotify:track:t2" };
+    openSongMenu(click() as unknown as MouseEvent, [track, other], () => [{ label: "Remove 2 songs from this playlist", action: () => {} }]);
+    expect(labels()).toEqual(["Add 2 songs to queue", "Add to playlist…", "Save to your Liked Songs", "Remove 2 songs from this playlist", "Copy links"]);
+    openSongMenu(click() as unknown as MouseEvent, Array.from({ length: 51 }, (_, i) => ({ ...track, uri: `spotify:track:x${i}` })));
+    expect(menu.items[0]).toMatchObject({ label: "Add 51 songs to queue", disabled: true });
   });
 
   it("leaves the click alone when nothing is playing", () => {

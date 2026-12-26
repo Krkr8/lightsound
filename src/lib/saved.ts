@@ -8,7 +8,7 @@ import { OFFLINE } from "../../core/webapi";
 export interface Kept<T> { at: number; value: T }
 
 /** Raise this when the shape of anything kept changes; older entries are then ignored. */
-const FORMAT = 2;
+const FORMAT = 3;
 /** Entries kept; the ones written longest ago go first. */
 const MOST = 200;
 /** Entries over the limit before it tidies up. */

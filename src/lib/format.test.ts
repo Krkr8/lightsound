@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { albumKind, copyrightLine, formatDuration, formatReleaseDate, formatTotalDuration, joinArtists, releaseYear, spokenTime } from "./format";
+import { albumKind, copyrightLine, formatDuration, formatReleaseDate, formatTotalDuration, joinArtists, plainText, releaseYear, spokenTime } from "./format";
 
 test("formatDuration", () => {
   expect(formatDuration(0)).toBe("0:00");
@@ -47,4 +47,9 @@ test("says times in words", () => {
   expect(spokenTime(89_005)).toBe("1 minute 29 seconds");
   expect(spokenTime(3_601_000)).toBe("1 hour 1 second");
   expect(spokenTime(400)).toBe("0 seconds");
+});
+
+test("plainText reads a description that Spotify sends as HTML", () => {
+  expect(plainText('Rock &amp; <a href="spotify:x">Roll</a> &#x27;n&#39; more &lt;3')).toBe("Rock & Roll 'n' more <3");
+  expect(plainText("Fish &chips; &#0;")).toBe("Fish &chips; &#0;");
 });

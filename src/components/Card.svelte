@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Play } from "@lucide/svelte";
+  import { openItemMenu, type Item } from "../lib/itemMenu";
   import Cover from "./Cover.svelte";
 
   let {
@@ -10,6 +11,7 @@
     onclick,
     onplay,
     oncontextmenu,
+    item,
     region,
   }: {
     title: string;
@@ -19,12 +21,14 @@
     onclick: () => void;
     onplay?: () => void;
     oncontextmenu?: (e: MouseEvent) => void;
+    /** The album, artist or playlist it stands for: right-click opens its menu. */
+    item?: Item;
     /** data-region prefix for tools/measure (first card of a shelf). */
     region?: string;
   } = $props();
 </script>
 
-<div class="card" class:round {oncontextmenu} role="listitem">
+<div class="card" class:round oncontextmenu={oncontextmenu ?? ((e) => { if (item) openItemMenu(e, item); })} role="listitem">
   <button class="main" {onclick} title={title} data-region={region}>
     <span class="art" data-region={region ? `${region}-image` : undefined}><Cover src={image} size={180} radius={round ? 999 : 6} /></span>
     <span class="title ellipsis" data-region={region ? `${region}-title:text` : undefined}>{title}</span>
