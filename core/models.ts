@@ -1,7 +1,8 @@
 /**
- * Spotify Web API response models (2026 Development Mode shapes). Parsing is lenient: every field
- * has a default, so removed or missing fields never break a response. The output shapes mirror
- * the DTOs in src/lib/ipc.ts (snake_case, except PlayerState).
+ * Spotify Web API response models, as the Personal tier gets them (called Development Mode until
+ * December 2026). Parsing is lenient: every field has a default, so removed or missing fields never
+ * break a response. The output shapes mirror the DTOs in src/lib/ipc.ts (snake_case, except
+ * PlayerState).
  */
 
 export type Json = unknown;

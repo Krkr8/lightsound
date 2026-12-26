@@ -81,12 +81,14 @@ preview's made-up data is the place for examples.
 Bump the version in `package.json` first; the tag has to match it. Pushing a tag such as
 `v1.1.0` runs the Release workflow. It creates one draft GitHub release and uploads to it:
 
-- the deb and rpm, with `latest-linux.yml` (what the Linux in-app updater reads);
+- the deb and rpm, each with its `.sig`, and `latest-linux.yml` (what the Linux in-app updater reads);
 - the Windows installer, its `.sig` and `latest.json` (what the Windows updater reads).
 
-The Windows updater files are signed with a private key kept outside the repository and given
-to the workflow as the secrets `TAURI_SIGNING_PRIVATE_KEY` and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the app accepts only updates signed with it. A tag with a
+The Linux packages and the Windows installer are signed with a private key kept outside the
+repository and given to the workflow as the secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the app accepts only updates signed with it. Versions after
+1.4.0 check this on Linux too, so look for both `.sig` files in the draft before you publish: without
+them, Linux users can't update from inside the app. A tag with a
 hyphen (`v1.1.0-rc.1`) makes a prerelease, which installed stable copies are not offered. Publish the
 draft by hand when it looks right.
 

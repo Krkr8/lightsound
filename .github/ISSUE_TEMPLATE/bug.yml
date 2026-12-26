@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in LightSound doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, step by step, and what LightSound did then. A picture helps; hide your name if you don't want it here.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details from the app
+      description: >-
+        In LightSound, open Settings, click "Copy details" and paste here. The text has the version, your
+        system, request counts and recent errors, without sign-ins, names or music. Version 1.4.0 and older
+        don't have the button: write the version and your system instead (for example "1.4.0, rpm, Fedora 45, GNOME").
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often it happens
+      options:
+        - Every time
+        - Sometimes
+        - Once so far
+    validations:
+      required: true

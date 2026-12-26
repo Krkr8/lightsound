@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowPermission, startupFailureMessage } from "./security";
+import { allowPermission, fromOurPage, startupFailureMessage } from "./security";
 
 const APP = "http://127.0.0.1:5555";
 
@@ -21,6 +21,17 @@ describe("allowPermission", () => {
     for (const p of ["media", "geolocation", "notifications", "clipboard-read", "midi", "openExternal", "hid", ""]) {
       expect(allowPermission(p, APP, APP), p).toBe(false);
     }
+  });
+});
+
+describe("fromOurPage", () => {
+  it("takes commands from our page, not from a frame in it or another page", () => {
+    expect(fromOurPage({ parent: null, origin: APP }, APP)).toBe(true);
+    expect(fromOurPage({ parent: {}, origin: APP }, APP)).toBe(false);
+    expect(fromOurPage({ parent: {}, origin: "https://sdk.scdn.co" }, APP)).toBe(false);
+    expect(fromOurPage({ parent: null, origin: "https://example.com" }, APP)).toBe(false);
+    expect(fromOurPage(null, APP)).toBe(false);
+    expect(fromOurPage({ parent: null, origin: APP }, null)).toBe(false);
   });
 });
 

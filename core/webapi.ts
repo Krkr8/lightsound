@@ -1,4 +1,4 @@
-/** Thin client for the Spotify Web API (2026 Development Mode endpoint set). */
+/** Thin client for the Spotify Web API (the endpoints of the Personal tier, formerly Development Mode). */
 import { Budget } from "./budget";
 import { limitMessage } from "./limitText";
 import * as m from "./models";

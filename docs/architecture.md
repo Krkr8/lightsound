@@ -60,6 +60,7 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `core/settings.ts`, `electron/settingsFile.ts` | Settings model (shared) and `settings.json` in the config folder (Linux). |
 | `electron/configDir.ts`, `electron/migrate.ts` | The config folder, and one-time moves of an older profile or sign-in into it. |
 | `core/updater.ts`, `electron/updater-backend.ts` | Update checks and installs on top of electron-updater. |
+| `core/minisign.ts`, `electron/verifyUpdate.ts` | Checks the signature of a downloaded Linux package before it is installed. |
 | `electron/server.ts` | The static server for the interface, with its Content-Security-Policy. |
 | `electron/security.ts` | Permission and navigation rules. |
 | `electron/tray.ts`, `core/trayText.ts` | Tray icon, its menu, and the song shown in both. |
@@ -70,7 +71,12 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 - The window uses `sandbox: true`, `contextIsolation: true` and `nodeIntegration: false`. The
   Chromium sandbox is always on; no `--no-sandbox` or `--no-zygote` appears in the code, the
   launcher or the packaging.
-- The preload script forwards only commands in the registry; unknown names are rejected.
+- The preload script forwards only commands in the registry; unknown names are rejected. The main
+  process accepts them only from the window's main frame at the app's own address, not from Spotify's
+  player frame inside it.
+- The packaged app turns off Electron features it doesn't use (`electronFuses` in
+  `electron-builder.yml`): running as plain Node, `NODE_OPTIONS`, the Node inspector's options and extra
+  rights for `file:` pages. It loads its code only from its own archive.
 - The Content-Security-Policy allows scripts from the app itself and `https://sdk.scdn.co`, and
   connections only to the app and Spotify's hosts. The page can't navigate away, and new
   windows open in the system browser.
@@ -96,8 +102,8 @@ namespaces.
 
 ## Signing in
 
-Spotify lets apps in development mode connect only with the user's own Client ID, so setup asks
-for one (see [setup.md](setup.md)).
+An app in Spotify's Personal tier (development mode until December 2026) works for its owner and up
+to five people they add, so setup asks for the user's own Client ID (see [setup.md](setup.md)).
 
 1. The main process opens Spotify's sign-in page in the default browser, using OAuth with PKCE,
    so no client secret exists anywhere.
@@ -112,7 +118,8 @@ A second, optional sign-in ("artist and playlist details") uses the client ID of
 desktop app, with the redirect `http://127.0.0.1:8989/login`. Its token is stored and refreshed
 the same way. It exists to read an artist's top tracks and
 monthly listeners, songs' total plays, and the contents of playlists the Web API won't list
-from Spotify's internal endpoints. (The Web API lists other people's playlists again since December 2026; it is asked first.) It also puts the queue in another order
+from Spotify's internal endpoints. The Web API lists other people's playlists again since
+December 2026, so it is asked first. The sign-in also puts the queue in another order
 (see [The queue](#the-queue)). That path is unofficial. Nothing else depends on it.
 
 Logging out restarts the app, so nothing of one account is left in the page for the next.
@@ -194,7 +201,9 @@ A 429 response says how long to wait (`Retry-After`):
 A group is the first part of the address (`albums`, `playlists`) or two parts under `me` (`me/tracks`),
 because Spotify limits them separately. Reading and changing count apart, so Pause works while asking what
 plays is limited. Automatic calls rest while any group is limited. The limits are in `settings.json`
-(`limits`), so a restart doesn't forget them; another Client ID starts without any. Pages show their
+(`limits`), so a restart doesn't forget them. Another Client ID starts without any, because it can belong to another
+account; if it doesn't, Spotify's first answer sets them again, since it counts all Client IDs of an
+account together. Pages show their
 saved answers meanwhile, however old they are.
 
 ## Library and pages
@@ -290,6 +299,14 @@ button appears in the top bar; Settings → About has the same check by hand. Th
 a stamp saying whether it is a deb or an rpm, so the updater picks the right file. Installing
 runs through the system's package manager and asks for your password through polkit; the app
 then restarts.
+
+Between download and install, `electron/verifyUpdate.ts` fetches the package's `.sig` from the same
+release and checks it against the public key in `tauri.conf.json`, the one the Windows app uses. The
+signature also names the version and the file, so an older signed package can't be passed off as a
+new one. Without a valid signature nothing is installed. This stops someone who can change the files
+of a release, but not someone who can run the release workflow, because the private key is one of its
+secrets. The format is minisign's: Ed25519 over a BLAKE2b hash. Electron's crypto has no BLAKE2b, so
+`core/minisign.ts` brings its own.
 
 ## Windows
 
