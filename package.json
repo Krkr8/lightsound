@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
+    "test:ui": "vitest run --config vitest.ui.config.ts",
     "check": "svelte-check && tsc -p tsconfig.node.json --noEmit",
     "build": "vite build && node build/esbuild.mjs",
     "build:web": "vite build",
@@ -36,6 +37,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.6",
+    "axe-core": "^4.14.1",
     "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.28.0",

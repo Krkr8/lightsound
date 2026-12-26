@@ -17,6 +17,20 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run check
+      - run: npm run build
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'
+
+  # Clicks through the interface in the runner's own Chrome.
+  pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:ui
 
   # The Windows shell (src-tauri/): its tests use the real Windows APIs it is built for.
   windows:
@@ -24,7 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml

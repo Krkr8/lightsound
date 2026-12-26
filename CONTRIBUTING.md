@@ -45,11 +45,15 @@ All of these should pass (CI runs them too):
 ```sh
 npm test            # unit tests (vitest), interface and main process
 npm run check       # Svelte and TypeScript type checks
+npm run test:ui     # page tests: the preview in a headless Chrome or Chromium
 ```
 
 - Add or update tests for logic you change. Pure functions (parsing, colour maths, shortcut
   matching, URL building, the poller's schedule) are tested directly; see the `*.test.ts` files
   next to the code.
+- The page tests (`tests/ui/`) click through the interface with the preview's made-up data and check
+  every page with axe. They use the Chrome or Chromium that is installed, or the one in
+  `CHROME_PATH`. Add one when a change is about how a page behaves.
 - Keep to the existing style: small modules, comments that explain *why*, and no new
   dependencies unless they clearly pay for themselves.
 - Never add `--no-sandbox` or `--no-zygote` anywhere: code, launcher, packaging or scripts.

@@ -130,10 +130,10 @@ from both routes (metadata: item field 2, attribute field 2, milliseconds).
 **Produces:** `open(query?: string): Promise<Page>` with `click`, `rightClick`, `type`, `press`, `text`, `count`, `until`,
 `eval`, `calls()` (what the page asked the backend for) and `close`.
 
-- [ ] A small DevTools client over Node's own `WebSocket` drives an installed Chromium or Chrome (`CHROME_PATH`, the usual
+- [x] A small DevTools client over Node's own `WebSocket` drives an installed Chromium or Chrome (`CHROME_PATH`, the usual
   names, Playwright's cache). No browser is downloaded and nothing new is installed except `axe-core`.
-- [ ] First tests: every page opens without a console error; axe finds nothing serious on seven pages.
-- [ ] CI: `npm run build`, `npm run test:ui`, the measuring script's tests, and `cargo clippy` on Windows.
+- [x] First tests: every page opens without a console error; axe finds nothing serious on seven pages.
+- [x] CI: `npm run build`, `npm run test:ui`, the measuring script's tests, and `cargo clippy` on Windows.
 
 ### Task 2.2: Search and sort whole lists [b-search]
 
@@ -142,11 +142,11 @@ from both routes (metadata: item field 2, attribute field 2, milliseconds).
 **Produces:** `class SongList<T>` with `items`, `total`, `complete`, `loading`, `error`, `more()`, `all()`, `start()`,
 `restart()`; `load(offset)` is passed in. `all()` loads page after page and stops at the first error.
 
-- [ ] Tests: `all()` ends at the last page; an error keeps what is there and a second `all()` goes on from there; a
+- [x] Tests: `all()` ends at the last page; an error keeps what is there and a second `all()` goes on from there; a
   restart drops answers on their way.
-- [ ] Typing in the search box or picking a sort order that needs every song calls `all()`; until then the page says
+- [x] Typing in the search box or picking a sort order that needs every song calls `all()`; until then the page says
   "Searched 150 of 474 songs…".
-- [ ] A list that has loaded completely is kept whole (up to 2,000 songs), so the next search costs one request.
+- [x] A list that has loaded completely is kept whole (up to 2,000 songs), so the next search costs one request.
 
 ### Task 2.3: Play what the page shows [b-order, b-liked]
 
@@ -155,11 +155,11 @@ from both routes (metadata: item field 2, attribute field 2, milliseconds).
 **Produces:** `around(uris: string[], start: string | null, shuffle: boolean, max = 100): string[]`; command
 `play_liked { startUri, uris }`; `play_tracks` cuts lists over 100 with `around`.
 
-- [ ] Tests: a short list is unchanged; a long one keeps 19 songs before the chosen one; near the end it is still 100 long;
+- [x] Tests: a short list is unchanged; a long one keeps 19 songs before the chosen one; near the end it is still 100 long;
   with shuffle on it is the chosen song and 99 random ones.
-- [ ] Liked Songs start as `spotify:user:<id>:collection`; if Spotify refuses, as a list. (A real account plays it, starts at
+- [x] Liked Songs start as `spotify:user:<id>:collection`; if Spotify refuses, as a list. (A real account plays it, starts at
   the song asked for, goes on in order and reports that address as the context.)
-- [ ] A sorted or searched list is sent as a list, the untouched playlist as itself.
+- [x] A sorted or searched list is sent as a list, the untouched playlist as itself.
 
 ### Task 2.4: Know what is playing [b-pause]
 
@@ -168,8 +168,8 @@ from both routes (metadata: item field 2, attribute field 2, milliseconds).
 **Produces:** `PlayerState.contextUri: string | null`; `play_tracks { from?: string }` names the page a plain list came
 from; `isFrom(state, uri): boolean`; `contextName(uri): string | null`.
 
-- [ ] Tests: both sources fill `contextUri`; a plain list started from a page counts as that page while one of its songs plays.
-- [ ] A page shows Pause only while it is what plays. The queue heading names the playlist, album, artist or Liked Songs.
+- [x] Tests: both sources fill `contextUri`; a plain list started from a page counts as that page while one of its songs plays.
+- [x] A page shows Pause only while it is what plays. The queue heading names the playlist, album, artist or Liked Songs.
   The library marks the item that is playing.
 
 ### Task 2.5: Back [b-back]
@@ -179,17 +179,17 @@ from; `isFrom(state, uri): boolean`; `contextName(uri): string | null`.
 **Produces:** `router.entry: { route: Route; scroll: number; kept: Map<string, unknown> }`; entries more than 10 steps away
 drop `kept`.
 
-- [ ] Tests: Back finds the same entry; a new visit starts empty; far entries are emptied.
-- [ ] Page test: scroll Liked Songs, open an artist, go back: same position, no new request. Search: no second request.
+- [x] Tests: Back finds the same entry; a new visit starts empty; far entries are emptied.
+- [x] Page test: scroll Liked Songs, open an artist, go back: same position, no new request. Search: no second request.
 
 ### Task 2.6: Keyboard and screen readers in lists [a-tabs, a-search]
 
 **Files:** `src/components/TrackTable.svelte`, `ArtistLinks.svelte`, `ResultRow.svelte`, `src/pages/SearchPage.svelte`, `src/lib/tooltip.ts`.
 
-- [ ] A song list is one Tab stop; ArrowUp/Down, Home, End, PageUp/Down move between songs (also outside the rendered
+- [x] A song list is one Tab stop; ArrowUp/Down, Home, End, PageUp/Down move between songs (also outside the rendered
   rows), Tab then reaches the buttons of that song only.
-- [ ] Search rows are a list; the artist links aren't inside the row's button. The tooltip has a role only while it shows.
-- [ ] Page tests: 17 songs take at most 8 Tab stops; axe is clean on Search.
+- [x] Search rows are a list; the artist links aren't inside the row's button. The tooltip has a role only while it shows.
+- [x] Page tests: 17 songs take at most 8 Tab stops; axe is clean on Search.
 
 ---
 

@@ -45,6 +45,9 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
 | `core/connect.ts` | Puts the queue in another order (moving songs, "Shuffle queue") through Spotify Connect. |
 | `core/shuffleQueue.ts` | The same without the optional sign-in: the upcoming songs are started again as one list. |
+| `core/playList.ts`, `core/runtime.ts` | Lists of songs too long for one request, and which page a list was started from. |
+| `src/lib/songList.svelte.ts` | A list that Spotify hands out page by page (Liked Songs, a playlist). |
+| `src/lib/router.svelte.ts` | Pages visited, each with its scroll position and loaded data, for Back. |
 | `src/lib/saved.ts` | Spotify's last answers, kept in the page's IndexedDB so pages open at once. |
 | `core/metadata/client.ts` | Spotify's internal metadata service: top tracks, followed playlists, total plays, monthly listeners. |
 | `core/recent.ts` | Short-lived memory of albums, artists and similar results. |
@@ -122,6 +125,13 @@ Starting an album, playlist or song, shuffle and repeat are Web API calls aimed 
 and every control goes through the Web API when another device is playing. The volume slider
 follows a curve (`gain = position^1.66`) so its middle sounds about half as loud.
 
+`contextUri` in the player state says what the music plays from: an album, playlist or artist, or
+Liked Songs (which Spotify calls `spotify:user:<id>:collection`). The Pause button of a page, the
+mark in the library and the heading of the queue follow it. A page that is sorted or searched is
+sent as a plain list of songs, at most 100 of them around the chosen one (`core/playList.ts`).
+Spotify reports no context for such a list, so `core/runtime.ts` remembers which page it came from
+and fills that in while one of its songs plays.
+
 The time and the progress bar move once per second of the song, and synced lyrics wake exactly
 when the next line starts (`src/lib/songClock.ts`); both rest while the window is hidden. So do
 the lookups made for each new song (queue, heart, plays, artist, lyrics): they follow the song on
@@ -188,6 +198,11 @@ data changes:
 | Your top artists and songs | after 12 hours |
 | Artists, their releases, popular songs and listeners; your profile | after a day |
 | Albums | after 7 days |
+
+A playlist or Liked Songs that has loaded to its end is kept whole, up to 2,000 songs; before that,
+its first page is. Songs are only loaded as far as the page is scrolled, unless a search or a sort
+order needs them all. When Liked Songs has changed, its new first page is joined to the rest of the
+kept list if the numbers still add up.
 
 Playlists and Liked Songs are downloaded in full again after 7 days in any case. Logging out, or
 connecting your library again, deletes everything kept. Raise `FORMAT` in `saved.ts` when the
