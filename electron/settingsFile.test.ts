@@ -1,9 +1,9 @@
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, SettingsStore } from "../core/settings";
-import { defaultConfigBase, fileSettingsIo, settingsFilePath } from "./settingsFile";
+import { fileLastStore, fileSettingsIo, settingsFilePath } from "./settingsFile";
 
 let base: string;
 beforeEach(() => {
@@ -11,31 +11,31 @@ beforeEach(() => {
 });
 afterEach(() => {
   rmSync(base, { recursive: true, force: true });
-  vi.unstubAllEnvs();
 });
 
 describe("settings file", () => {
-  it("lives in <base>/lightsound/settings.json", () => {
-    expect(settingsFilePath(base)).toBe(join(base, "lightsound", "settings.json"));
-  });
-
-  it("uses XDG_CONFIG_HOME when set", () => {
-    vi.stubEnv("XDG_CONFIG_HOME", "/x/config");
-    expect(defaultConfigBase()).toBe("/x/config");
-  });
-
   it("missing file reads as null", () => {
     expect(fileSettingsIo(settingsFilePath(base)).read()).toBeNull();
   });
 
   it("roundtrip leaves only settings.json behind", () => {
     const io = fileSettingsIo(settingsFilePath(base));
-    new SettingsStore(io).update({ client_id: "abc", bitrate: 160 });
+    new SettingsStore(io).update({ client_id: "abc", close_to_tray: true });
     expect(new SettingsStore(fileSettingsIo(settingsFilePath(base))).get()).toEqual({
       ...DEFAULT_SETTINGS,
       client_id: "abc",
-      bitrate: 160,
+      close_to_tray: true,
     });
-    expect(readdirSync(join(base, "lightsound"))).toEqual(["settings.json"]);
+    expect(readdirSync(base)).toEqual(["settings.json"]);
+  });
+
+  it("the last song has its own file, gone after a log-out", () => {
+    const store = fileLastStore(join(base, "new", "last-song.json"));
+    expect(store.load()).toBeNull();
+    store.save("{}");
+    expect(store.load()).toBe("{}");
+    store.save(null);
+    store.save(null);
+    expect(store.load()).toBeNull();
   });
 });

@@ -41,7 +41,9 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `core/auth.ts`, `core/oauth.ts` | Token refresh, scopes, authorize URLs and callback parsing (shared). |
 | `electron/signIn.ts`, `electron/oauthServer.ts` | PKCE sign-in and the one-shot local callback server (Linux). |
 | `electron/tokens.ts` | Token store, encrypted with the desktop keyring. |
-| `core/budget.ts` | Counts Web API calls per hour and handles 429 responses. |
+| `core/budget.ts` | Counts Web API calls per hour and keeps Spotify's limits, also across restarts. |
+| `core/lastSong.ts` | Saves the last song with its playlist and position, and brings it back after a start. |
+| `core/report.ts` | The text for a bug report, and the filter that keeps private data out of it. |
 | `core/poller.ts` | Checks whether another device is playing, on an adaptive schedule. |
 | `core/connect.ts` | Puts the queue in another order (moving songs, "Shuffle queue") through Spotify Connect. |
 | `core/shuffleQueue.ts` | The same without the optional sign-in: the upcoming songs are started again as one list. |
@@ -56,11 +58,12 @@ Windows build can run the same code in its page; `electron/` adds what Linux nee
 | `core/recent.ts` | Short-lived memory of albums, artists and similar results. |
 | `core/lyrics.ts` | LRCLIB lookups and a per-song cache. |
 | `core/settings.ts`, `electron/settingsFile.ts` | Settings model (shared) and `settings.json` in the config folder (Linux). |
-| `electron/migrate.ts` | One-time move of the 0.x sign-in. |
+| `electron/configDir.ts`, `electron/migrate.ts` | The config folder, and one-time moves of an older profile or sign-in into it. |
 | `core/updater.ts`, `electron/updater-backend.ts` | Update checks and installs on top of electron-updater. |
 | `electron/server.ts` | The static server for the interface, with its Content-Security-Policy. |
 | `electron/security.ts` | Permission and navigation rules. |
-| `electron/tray.ts` | Tray icon and close-to-tray. |
+| `electron/tray.ts`, `core/trayText.ts` | Tray icon, its menu, and the song shown in both. |
+| `electron/autostart.ts`, `electron/windowPlace.ts` | Starting with the computer; where the window opens. |
 
 ## Security
 
@@ -135,6 +138,15 @@ sent as a plain list of songs, at most 100 of them around the chosen one (`core/
 Spotify reports no context for such a list, so `core/runtime.ts` remembers which page it came from
 and fills that in while one of its songs plays.
 
+`core/lastSong.ts` saves the song that plays here: after every change, every 30 seconds while it plays,
+and on quitting. The next start shows it paused (`runtime.resume`). The SDK player hasn't loaded it then, so
+Play sends a Web API request with the playlist, the song and the position; seeking, shuffle and repeat only
+change what that request will say. A device that is active elsewhere takes the bar as usual.
+
+Podcast episodes are handled as songs, with the podcast in place of artist and album. Playlists and the
+player ask for them with `additional_types=track,episode`. Playlists read through the metadata service
+still leave them out.
+
 The time and the progress bar move once per second of the song, and synced lyrics wake exactly
 when the next line starts (`src/lib/songClock.ts`); both rest while the window is hidden. So do
 the lookups made for each new song (queue, heart, plays, artist, lyrics): they follow the song on
@@ -170,8 +182,20 @@ The target is about 150 automatic Web API calls an hour in steady use, counting 
 heart check on each new track, the Devices panel while it's open, and token refreshes. Calls you
 trigger by browsing or searching don't count. All Web API traffic goes through the main process,
 which counts calls per hour; start the app with `LIGHTSOUND_LOG_BUDGET=1` to print that count
-every minute. On a 429 response the app reads `Retry-After`,
-shows "Spotify is limiting requests until HH:MM" once, and stops automatic calls until then.
+every minute.
+
+A 429 response says how long to wait (`Retry-After`):
+
+| Wait | What happens |
+|---|---|
+| up to 60 s | The request is sent once more after that time; from 10 s on, a message says so. A player command isn't sent again after more than 5 s. |
+| longer, or the answer says `QUOTA_EXCEEDED` | "Spotify is limiting requests until HH:MM" is shown once, and nothing more is sent to that group of addresses until then. |
+
+A group is the first part of the address (`albums`, `playlists`) or two parts under `me` (`me/tracks`),
+because Spotify limits them separately. Reading and changing count apart, so Pause works while asking what
+plays is limited. Automatic calls rest while any group is limited. The limits are in `settings.json`
+(`limits`), so a restart doesn't forget them; another Client ID starts without any. Pages show their
+saved answers meanwhile, however old they are.
 
 ## Library and pages
 
@@ -312,7 +336,12 @@ has focus.
 |---|---|
 | Settings and Client ID | `~/.config/lightsound/settings.json` |
 | Encrypted sign-ins, Chromium profile (including Widevine) | `~/.config/lightsound/` |
+| The last song | `~/.config/lightsound/last-song.json` |
+| Starting with the computer | `~/.config/autostart/lightsound.desktop`, while it is on |
 | Downloaded updates | the updater's cache folder, removed after install |
+
+With `XDG_CONFIG_HOME` set, all of it is in that folder. Up to 1.4 only the settings followed the
+variable; the rest is moved over at the first start.
 
 Chromium's cache in the profile holds played songs (encrypted) and covers. Settings → Disk space
 for played songs limits it (`disk_cache_mb`, 150 MB unless changed). Chromium takes the limit as

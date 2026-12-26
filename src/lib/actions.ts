@@ -9,6 +9,7 @@ import { addMenu } from "./addMenu.svelte";
 import { nextPlaylistName } from "./collections";
 import { confirm, type PlaylistDetails } from "./dialogs.svelte";
 import { noteAdded } from "./playlistSongs";
+import { isEpisode } from "../../core/models";
 import { webLink, type SpotifyLink } from "../../core/links";
 import type { PlaylistSummary } from "./ipc";
 
@@ -26,6 +27,7 @@ export async function toggleLikedSong(uri: string): Promise<void> {
 export async function setLiked(uris: string[], saved: boolean): Promise<void> {
   try {
     const changed = await likes.set(uris, saved);
+    if (uris.every(isEpisode)) return notify.show(saved ? "Saved to your episodes" : "Removed from your episodes");
     library.songLiked(saved, changed);
     const what = uris.length === 1 ? (saved ? "Added" : "Removed") : `${saved ? "Added" : "Removed"} ${songs(changed)}`;
     notify.show(`${what} ${saved ? "to" : "from"} Liked Songs`);
@@ -39,6 +41,10 @@ export function addOrSave(uri: string, opener: HTMLElement): void {
   if (likes.has(uri)) addMenu.open([uri], opener);
   else toggleLikedSong(uri);
 }
+
+/** What the heart does for a song or an episode. */
+export const saveLabel = (uri: string, saved: boolean): string =>
+  saved ? "Add to playlist" : isEpisode(uri) ? "Save to your episodes" : "Add to Liked Songs";
 
 /** `already`: how many of the songs the playlist holds, as far as that is known. */
 export async function addToPlaylist(pl: Pick<PlaylistSummary, "id" | "name">, uris: string[], already = 0): Promise<void> {
@@ -205,7 +211,7 @@ function songsMenu(list: MenuSong[], at: Point, more: MenuItem[] = []): MenuItem
   }
   const liked = !local && uris.every((u) => likes.has(u));
   items.push({
-    label: liked ? "Remove from your Liked Songs" : "Save to your Liked Songs",
+    label: `${liked ? "Remove from" : "Save to"} your ${uris.length && uris.every(isEpisode) ? "episodes" : "Liked Songs"}`,
     action: () => setLiked(uris, !liked),
     disabled: local,
     divider: true,

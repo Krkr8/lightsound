@@ -3,7 +3,7 @@
   import { router } from "../lib/router.svelte";
   import { Ellipsis } from "@lucide/svelte";
   import { api, type Paging, type Playlist, type PlaylistTrack, type Track } from "../lib/ipc";
-  import { DAY, isOffline, isTemporary, saved } from "../lib/saved";
+  import { DAY, isTemporary, saved } from "../lib/saved";
   import { isOwn, openEdit, openItemMenuAt, toggleSaved, type Item } from "../lib/itemMenu";
   import type { MenuItem } from "../lib/menu.svelte";
   import { notify } from "../lib/notify.svelte";
@@ -20,7 +20,8 @@
   import ListStatus from "../components/ListStatus.svelte";
   import TrackTable from "../components/TrackTable.svelte";
   import TrackTools from "../components/TrackTools.svelte";
-  import { filterTracks, sortTracks, type TrackSort, type TrackView } from "../lib/trackSort";
+  import { filterTracks, sortTracks, type TrackSort } from "../lib/trackSort";
+  import { ui } from "../lib/ui.svelte";
 
   /** The page mounts again for every visit, so `id` never changes. */
   let { id, onerror }: { id: string; onerror: (msg: string) => void } = $props();
@@ -28,13 +29,12 @@
   /** The list is kept as it was; `playlist.snapshot_id` tells next time whether it still is. */
   const KEEP_MS = 7 * DAY;
   /** What this visit had, for coming back to it. */
-  interface Visit { playlist: Playlist; list: SongListSnapshot<PlaylistTrack>; sort: TrackSort; view: TrackView; query: string }
+  interface Visit { playlist: Playlist; list: SongListSnapshot<PlaylistTrack>; sort: TrackSort; query: string }
   const entry = router.entry;
   const back = entry.kept.get("playlist") as Visit | undefined;
 
   let playlist = $state.raw<Playlist | null>(back?.playlist ?? null);
   let sort = $state<TrackSort>(back?.sort ?? "custom");
-  let view = $state<TrackView>(back?.view ?? "list");
   let query = $state(back?.query ?? "");
   /** Why the song list can't be shown, if it can't. */
   let restricted = $state<string | null>(null);
@@ -73,7 +73,7 @@
   );
   if (back) list.restore(back.list);
   $effect(() => {
-    if (playlist && !restricted) entry.kept.set("playlist", { playlist, list: list.snapshot(), sort, view, query } satisfies Visit);
+    if (playlist && !restricted) entry.kept.set("playlist", { playlist, list: list.snapshot(), sort, query } satisfies Visit);
   });
 
   /** Song count from the library summary or the playlist itself; 0 if unknown. */
@@ -98,10 +98,12 @@
     if (back && Date.now() - back.list.at < BACK_FRESH_MS) return;
     const asked = api.playlist(id);
     asked.catch(() => {});
+    let fresh = true;
     if (!back) {
       const old = await saved.get<KeptPlaylist>(playlistKey(id));
       if (!open) return;
-      if (old && Date.now() - old.at < KEEP_MS) {
+      if (old) {
+        fresh = Date.now() - old.at < KEEP_MS;
         playlist = old.value.playlist;
         list.show(old.value.page);
       }
@@ -112,7 +114,7 @@
         // Later pages wait until it is known that what is shown still fits them.
         stale = true;
         const check = asked.then((p) => {
-          if (p.snapshot_id && p.snapshot_id === known.snapshot_id) return void (stale = false);
+          if (fresh && p.snapshot_id && p.snapshot_id === known.snapshot_id) return void (stale = false);
           list.again();
           load();
         });
@@ -122,7 +124,7 @@
       library.edits.delete(id);
       if (!known) keep();
     } catch (e) {
-      if (known && isOffline(e)) onerror(String(e));
+      if (known && isTemporary(e)) onerror(String(e));
       else error = String(e).replace(/^Error: /, "");
     }
   });
@@ -192,7 +194,7 @@
   }
 </script>
 
-{#snippet status()}<ListStatus {list} {all} {query} found={rows.length} onretry={load} />{/snippet}
+{#snippet status()}<ListStatus {list} {all} {query} found={rows.length} missing={list.complete ? (list.total ?? 0) - list.items.length : 0} onretry={load} />{/snippet}
 
 {#if error}
   <div class="msg">
@@ -228,7 +230,7 @@
         <button class="act" aria-label="More options for {name}" onclick={(e) => openItemMenuAt(e.currentTarget, item)}><Ellipsis size={32} /></button>
       {/if}
     {/snippet}
-    {#snippet tools()}{#if !restricted}<TrackTools bind:sort bind:view bind:query />{/if}{/snippet}
+    {#snippet tools()}{#if !restricted}<TrackTools bind:sort bind:query />{/if}{/snippet}
     {#if restricted}
       <p class="note">
         {#if restricted === NEEDS_PLAYBACK}
@@ -242,7 +244,7 @@
           tracks={rows.map((r) => r.track)}
           addedAt={rows.map((r) => r.added ?? "")}
           showAdded={dated}
-          {view}
+          view={ui.trackView}
           regions
           {songMenu}
           onmove={own && !all && !stale ? move : undefined}

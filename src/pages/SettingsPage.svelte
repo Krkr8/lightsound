@@ -11,6 +11,7 @@
   import { DISK_CACHE_MB } from "../../core/settings";
   import { keepScroll } from "../lib/keepScroll";
   import { router } from "../lib/router.svelte";
+  import KeyringNotice from "../components/KeyringNotice.svelte";
 
   const entry = router.entry;
   let settings = $state<Settings | null>(null);
@@ -19,6 +20,21 @@
   /** Whether the desktop opens Spotify links here; null where that can't be chosen. */
   let opensLinks = $state<boolean | null>(null);
   onMount(() => { api.opensLinks().then((v) => (opensLinks = v), () => {}); });
+
+  /** Whether the app starts with the computer; null where that can't be chosen. */
+  let autostart = $state<boolean | null>(null);
+  onMount(() => { api.autostart().then((v) => (autostart = v), () => {}); });
+
+  const REPORT = "https://github.com/Krkr8/lightsound/issues/new";
+  let copied = $state(false);
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(await api.report());
+      copied = true;
+    } catch (e) {
+      notify.error(e);
+    }
+  }
 
   // Device name: what Spotify's device list calls this computer.
   let deviceDraft = $state("");
@@ -43,6 +59,7 @@
   }
 
   let detailsConnected = $state(false);
+  let keepsSignIn = $state(true);
   let connecting = $state(false);
   async function connectDetails() {
     connecting = true;
@@ -57,7 +74,7 @@
   }
 
   onMount(() => {
-    api.authStatus().then((a) => (detailsConnected = a.streaming)).catch(() => {});
+    api.authStatus().then((a) => { detailsConnected = a.streaming; keepsSignIn = a.keepsSignIn; }).catch(() => {});
     api.getSettings().then((s) => (settings = s)).catch(notify.error);
     appVersion().then((v) => (version = v ?? "")).catch(() => {});
   });
@@ -115,6 +132,19 @@
         </button>
       </div>
 
+      {#if autostart !== null}
+        <div class="row">
+          <div class="text">
+            <span class="row-label" id="autostart-label">Start with the computer</span>
+            <span class="desc">{APP_NAME} starts without a window. Open it from the tray icon or your apps.</span>
+          </div>
+          <button class="switch" role="switch" aria-checked={autostart} aria-labelledby="autostart-label"
+            onclick={() => api.setAutostart(!autostart).then((v) => (autostart = v), notify.error)}>
+            <span class="knob"></span>
+          </button>
+        </div>
+      {/if}
+
       <div class="row">
         <div class="text">
           <label class="row-label" for="disk-cache">Disk space for played songs</label>
@@ -153,6 +183,7 @@
 
     <section aria-labelledby="account">
       <h2 id="account">Account</h2>
+      {#if !keepsSignIn}<p class="notice"><KeyringNotice /></p>{/if}
       <div class="row">
         <div class="text">
           <span class="row-label">Artist and playlist details</span>
@@ -202,6 +233,19 @@
           </button>
         {/if}
       </div>
+      <div class="row">
+        <div class="text">
+          <span class="row-label">Report a problem</span>
+          <span class="desc" role="status">
+            {#if copied}Copied. Paste it into your report.
+            {:else}The details are the version, your system, request counts and recent errors. They leave out your sign-in, name and music.{/if}
+          </span>
+        </div>
+        <div class="control">
+          <button class="action" onclick={copyReport}>Copy details</button>
+          <button class="action" onclick={() => openExternal(REPORT).catch(notify.error)}>Open report page</button>
+        </div>
+      </div>
     </section>
   {/if}
 </div>
@@ -216,6 +260,7 @@
   .action.primary:hover:not(:disabled) { background: var(--accent-hover); }
   .action:disabled { opacity: 1; cursor: progress; }
   .action.primary:disabled { opacity: 0.4; cursor: default; }
+  .notice { margin: 0 0 var(--sp-8); padding: 12px 16px; border-radius: 6px; background: var(--elevated); font-size: 14px; line-height: 1.5; }
   .rename { flex: none; display: flex; align-items: center; gap: 8px; }
   .rename input {
     width: 200px; height: 32px; padding: 0 12px; border: 0; border-radius: 4px; outline: none;

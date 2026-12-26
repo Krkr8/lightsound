@@ -3,11 +3,13 @@ import { DISK_CACHE_MB, cleanDeviceName, type SettingsStore } from "./settings";
 import { METADATA_CLIENT_ID, METADATA_SCOPES, SCOPES, missingSdkScopes } from "./auth";
 import { ApiError, playBody, volumePercent, type WebApi } from "./webapi";
 import { playlistSource, type MetadataClient } from "./metadata/client";
-import { LIKED, contextUri, likedOf, playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
+import { LIKED, contextUri, isEpisode, likedOf, playlistItemTrack, type Paging, type PlayerState, type Track } from "./models";
 import { around } from "./playList";
-import { withListContext, type Runtime } from "./runtime";
+import type { LastSong } from "./lastSong";
+import { report, type ErrorLog } from "./report";
+import { positionNow, withListContext, type Runtime } from "./runtime";
 import { ConnectError, QueueChanged, mixed, moved, type ConnectClient, type ConnectSong, type Move } from "./connect";
-import { QUEUE_WINDOW, addedInFront, listInOrder, mix, sampleList, shuffled, songUris, stillWaiting } from "./shuffleQueue";
+import { QUEUE_WINDOW, addedInFront, isSong, listInOrder, mix, sampleList, shuffled, songUris, stillWaiting } from "./shuffleQueue";
 import type { Token, TokenKind } from "./types";
 import type { LyricsClient } from "./lyrics";
 import type { Updater } from "./updater";
@@ -34,7 +36,13 @@ export interface Ctx {
   settings: Pick<SettingsStore, "get" | "update">;
   api: WebApi;
   auth: { accessToken(kind: TokenKind, force?: boolean): Promise<string> };
-  tokens: { load(kind: TokenKind): Token | null; save(kind: TokenKind, t: Token): void; clear(kind?: TokenKind): void };
+  tokens: {
+    load(kind: TokenKind): Token | null;
+    save(kind: TokenKind, t: Token): void;
+    clear(kind?: TokenKind): void;
+    /** Whether they are still there after a restart; yes when left out. */
+    kept?(): boolean;
+  };
   runtime: Runtime;
   lyrics: Pick<LyricsClient, "get">;
   /** Spotify's metadata service, for data the Web API no longer serves (needs the metadata sign-in). */
@@ -54,6 +62,8 @@ export interface Ctx {
   signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel"> & { kind: TokenKind }): Promise<Token>;
   login: LoginGate;
   updater: Pick<Updater, "check" | "install">;
+  /** What to go on with after the next start. */
+  last?: Pick<LastSong, "keep" | "clear">;
   /** `spotify:` links of the desktop (the installed Linux app only). */
   links?: {
     /** The link the app was started with, or was given since; each once. */
@@ -62,6 +72,11 @@ export interface Ctx {
     ours(): Promise<boolean>;
     makeOurs(): Promise<void>;
   };
+  /** Starting with the computer (the installed Linux app only). */
+  autostart?: { on(): boolean; set(on: boolean): void };
+  /** For bug reports: the errors so far, and lines about the app and the system. */
+  log?: Pick<ErrorLog, "add" | "lines">;
+  about?: () => string[];
   /**
    * Restarts the whole app. A rename needs it: a second SDK player in the same page (or a page
    * reload) registers under the new name but never becomes playable; a fresh start does. Logging
@@ -119,12 +134,6 @@ function target(ctx: Ctx) {
   if (t.kind === "not-ready") throw new Error(STARTING);
   if (t.kind === "active") return { local: false as const, device: null };
   return { local: true as const, device: t.deviceId };
-}
-
-/** Where the song shown in the bar is now. */
-function positionNow(s: PlayerState): number {
-  const pos = s.positionMs + (s.playing ? Math.max(0, Date.now() - s.updatedAtMs) : 0);
-  return s.durationMs > 0 ? Math.min(pos, s.durationMs) : pos;
 }
 
 /** Shows what a command will change before Spotify confirms it. Returns how to take it back. */
@@ -187,6 +196,43 @@ async function send(ctx: Ctx, t: ReturnType<typeof target>, request: () => Promi
   }
 }
 
+/**
+ * The song from last time, which the player here hasn't loaded: Play starts it where it was, from what it
+ * played from. "Next" has to start it too, as only Spotify knows what comes next.
+ */
+async function resume(ctx: Ctx, t: ReturnType<typeof target>, op: "toggle" | "next" | "prev" | "seek", to = 0): Promise<void> {
+  const rt = ctx.runtime;
+  const s = rt.localState;
+  if (!s?.trackUri) return;
+  if (op === "seek") {
+    showChange(ctx, true, { positionMs: to });
+    ctx.last?.keep();
+    return;
+  }
+  const uri = s.trackUri;
+  const at = op === "toggle" ? s.positionMs : 0;
+  rt.resume = false;
+  try {
+    await send(ctx, t, async () => {
+      const inList = rt.list?.includes(uri) ? rt.list : null;
+      const from = inList ? null : s.contextUri === LIKED ? likedOf((await ctx.api.me()).id) : s.contextUri;
+      try {
+        await ctx.api.playOn(t.device, playBody(from, inList ?? [uri], uri, at));
+      } catch (e) {
+        // Gone from the playlist since, say: the song alone still plays.
+        if (!from || !(e instanceof ApiError && e.kind === "http")) throw e;
+        await ctx.api.playOn(t.device, playBody(null, [uri], uri, at));
+      }
+      if (s.shuffle) await ctx.api.shuffleOn(t.device, true);
+      if (s.repeat !== "off") await ctx.api.repeatOn(t.device, s.repeat);
+      if (op === "next") await ctx.api.nextOn(t.device);
+    }, { playing: true, positionMs: at });
+  } catch (e) {
+    if (!rt.localState?.playing) rt.resume = true;
+    throw e;
+  }
+}
+
 const seekTarget = (a: Args): number => Math.max(0, num(a, "positionMs"));
 
 /** Transport control: this computer's player gets an `engine-command`, anything else the Web API. */
@@ -197,7 +243,8 @@ function control(
 ): Command {
   return async (a, ctx) => {
     const t = target(ctx);
-    if (t.local) ctx.emit("engine-command", o.value ? { op, value: o.value(a) } : { op });
+    if (t.local && ctx.runtime.resume) await resume(ctx, t, op, o.value?.(a));
+    else if (t.local) ctx.emit("engine-command", o.value ? { op, value: o.value(a) } : { op });
     else await send(ctx, t, remote(ctx, a), o.change?.(ctx, a));
   };
 }
@@ -270,6 +317,7 @@ async function restart(ctx: Ctx, list: (q: { now: string; added: string[]; rest:
   ctx.runtime.listFrom = ctx.runtime.lastState?.contextUri ?? null;
 }
 
+const keepsSignIn = (ctx: Ctx): boolean => ctx.tokens.kept?.() ?? true;
 const effectiveName = (custom: string | null) => custom ?? APP_NAME;
 
 /** The only commands the interface may invoke. */
@@ -278,6 +326,7 @@ export const registry: Record<string, Command> = {
   save_client_id: async (a, ctx) => {
     const r = validateClientId(str(a, "clientId"));
     if (!r.ok) throw new Error(r.error);
+    if (r.value !== ctx.settings.get().client_id) ctx.api.newApp();
     ctx.settings.update({ client_id: r.value });
   },
   auth_status: async (_a, ctx) => {
@@ -289,6 +338,7 @@ export const registry: Record<string, Command> = {
       streamingSaved: meta,
       needsReconnect: web !== null && missingSdkScopes(web).length > 0,
       library: web !== null,
+      keepsSignIn: keepsSignIn(ctx),
     };
   },
   connect_playback: async (_a, ctx) => {
@@ -311,13 +361,14 @@ export const registry: Record<string, Command> = {
     ctx.runtime.remoteActive = false;
     ctx.runtime.lastState = null;
     ctx.runtime.localState = null;
+    ctx.runtime.resume = false;
+    ctx.last?.clear();
     ctx.settings.update({ client_id: null });
     // The page still holds the old account's library and hearts, and a second player in the same
     // page never becomes playable (see `restart`): start afresh.
     ctx.restart();
   },
   update_settings: async (a, ctx) => {
-    // `engine` is accepted and ignored: there is one engine now.
     if (typeof a.closeToTray === "boolean") ctx.settings.update({ close_to_tray: a.closeToTray });
     if (a.diskCacheMb != null) {
       if (!DISK_CACHE_MB.includes(a.diskCacheMb as number)) throw bad("diskCacheMb");
@@ -325,6 +376,28 @@ export const registry: Record<string, Command> = {
     }
     return ctx.settings.get();
   },
+  /** Whether the app starts with the computer; null where that can't be set here. */
+  autostart: async (_a, ctx) => ctx.autostart?.on() ?? null,
+  set_autostart: async (a, ctx) => {
+    ctx.autostart?.set(bool(a, "on"));
+    return ctx.autostart?.on() ?? null;
+  },
+  /** Text for a bug report. */
+  report: async (_a, ctx) => {
+    const rt = ctx.runtime;
+    const signIns = [ctx.tokens.load("webapi") && "library", ctx.tokens.load("metadata") && "artist and playlist details"].filter(Boolean);
+    return report({
+      about: ctx.about?.() ?? [],
+      player: (rt.engineDeviceId ? "ready" : "not ready") + (rt.remoteActive ? ", another device is active" : ""),
+      signIns: (signIns.join(", ") || "no") + (keepsSignIn(ctx) ? "" : " (not stored: no keyring)"),
+      perHour: ctx.api.budget.perHour(),
+      limits: ctx.api.budget.limits,
+      errors: ctx.log?.lines() ?? [],
+      now: Date.now(),
+    });
+  },
+  /** An error in the page itself. */
+  log_error: async (a, ctx) => ctx.log?.add("page", str(a, "message")),
   restart_app: async (_a, ctx) => ctx.restart(),
   rename_device: async (a, ctx) => {
     const c = cleanDeviceName(str(a, "name"));
@@ -351,9 +424,13 @@ export const registry: Record<string, Command> = {
   report_state: async (a, ctx) => {
     let s = a.state as PlayerState | null;
     if (!s || typeof s !== "object" || typeof s.playing !== "boolean" || typeof s.volume !== "number" || typeof s.positionMs !== "number") throw bad("state");
+    // The player starts empty; the song from last time stays until another one plays.
+    if (!s.trackUri && ctx.runtime.resume && ctx.runtime.localState) s = { ...ctx.runtime.localState, volume: s.volume };
+    else ctx.runtime.resume = false;
     s = withListContext(ctx.runtime, { ...s, contextUri: contextUri(s.contextUri) });
     if (s.trackUri !== ctx.runtime.localState?.trackUri) ctx.runtime.added = stillWaiting(ctx.runtime.added, s.trackUri);
     ctx.runtime.localState = s;
+    if (!ctx.runtime.resume) ctx.last?.keep();
     ctx.setLocalPlaying(s.playing);
     // This computer started playing while another device owns the bar: check soon who is active.
     if (ctx.runtime.remoteActive && s.playing) ctx.poke();
@@ -434,7 +511,8 @@ export const registry: Record<string, Command> = {
       const out = mixed(next, (songs) => shuffled(songs));
       if (out.every((t, i) => t === next[i])) throw new NothingToShuffle();
       // Looked up while the new order is on its way.
-      first = ctx.meta.songs(out.map((t) => t.uri).filter((u) => u.startsWith("spotify:track:")).slice(0, QUEUE_WINDOW)).catch(() => null);
+      const window = out.map((t) => t.uri).filter(isSong).slice(0, QUEUE_WINDOW);
+      first = window.some(isEpisode) ? Promise.resolve(null) : ctx.meta.songs(window).catch(() => null);
       return out;
     });
     if (order) return first;
@@ -461,12 +539,14 @@ export const registry: Record<string, Command> = {
   set_shuffle: async (a, ctx) => {
     const t = target(ctx);
     const on = bool(a, "on");
+    if (t.local && ctx.runtime.resume) return void showChange(ctx, true, { shuffle: on });
     await send(ctx, t, () => ctx.api.shuffleOn(t.device, on), { shuffle: on });
   },
   set_repeat: async (a, ctx) => {
     const mode = str(a, "mode");
     if (mode !== "off" && mode !== "context" && mode !== "track") throw bad("mode");
     const t = target(ctx);
+    if (t.local && ctx.runtime.resume) return void showChange(ctx, true, { repeat: mode });
     await send(ctx, t, () => ctx.api.repeatOn(t.device, mode), { repeat: mode });
   },
   queue: async (a, ctx) => ctx.api.queue(auto(a)),

@@ -1,17 +1,29 @@
 import { layoutWidths, PANEL_MAX, PANEL_MIN, RAIL, type Widths } from "./layout";
+import type { TrackView } from "./trackSort";
 
 export type RightTab = "playing" | "queue" | "devices";
 
 const KEY = "lightsound.layout";
 
-function loadPrefs(): { lib: number; right: number } {
+/** What is remembered: the panels' widths, the right panel and its tab, how song lists look, and lyrics in full screen. */
+interface Prefs { lib: number; right: number; open: boolean; tab: RightTab; tracks: TrackView; lyrics: boolean }
+
+function loadPrefs(): Prefs {
+  let v: Partial<Record<keyof Prefs, unknown>> = {};
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    const ok = (n: unknown, lo: number) => typeof n === "number" && n >= lo && n <= PANEL_MAX;
-    return { lib: ok(v.lib, RAIL) ? v.lib : PANEL_MIN, right: ok(v.right, PANEL_MIN) ? v.right : PANEL_MAX };
+    v = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
   } catch {
-    return { lib: PANEL_MIN, right: PANEL_MAX };
+    /* unreadable: the defaults */
   }
+  const width = (n: unknown, lo: number, dflt: number) => (typeof n === "number" && n >= lo && n <= PANEL_MAX ? n : dflt);
+  return {
+    lib: width(v.lib, RAIL, PANEL_MIN),
+    right: width(v.right, PANEL_MIN, PANEL_MAX),
+    open: v.open !== false,
+    tab: v.tab === "queue" ? "queue" : "playing",
+    tracks: v.tracks === "compact" ? "compact" : "list",
+    lyrics: v.lyrics === true,
+  };
 }
 
 /** Layout state shared by the shell, the player bar and the right panel. */
@@ -28,6 +40,10 @@ class UiStore {
   windowHeight = $state(typeof window === "undefined" ? 794 : window.innerHeight);
   libPref = $state(PANEL_MIN);
   rightPref = $state(PANEL_MAX);
+  /** Rows with covers, or one line per song. */
+  trackView = $state<TrackView>("list");
+  /** Lyrics in full screen. */
+  fullLyrics = $state(false);
   /** "Expand Your Library": the library takes over the main panel. */
   libExpanded = $state(false);
 
@@ -38,6 +54,10 @@ class UiStore {
       const p = loadPrefs();
       this.libPref = p.lib;
       this.rightPref = p.right;
+      this.rightOpen = p.open;
+      this.rightTab = p.tab;
+      this.trackView = p.tracks;
+      this.fullLyrics = p.lyrics;
     }
   }
 
@@ -59,10 +79,17 @@ class UiStore {
   setPanelPrefs(p: { lib?: number; right?: number }): void {
     if (p.lib !== undefined) this.libPref = p.lib;
     if (p.right !== undefined) this.rightPref = p.right;
+  }
+
+  /** Saves what is remembered; App runs it whenever one of these changes. */
+  remember(): void {
+    // Not the Devices tab: while it is open, Spotify is asked every few seconds.
+    const tab = this.rightTab === "devices" ? "playing" : this.rightTab;
+    const prefs: Prefs = { lib: this.libPref, right: this.rightPref, open: this.rightOpen, tab, tracks: this.trackView, lyrics: this.fullLyrics };
     try {
-      localStorage.setItem(KEY, JSON.stringify({ lib: this.libPref, right: this.rightPref }));
+      localStorage.setItem(KEY, JSON.stringify(prefs));
     } catch {
-      /* storage unavailable: keep the widths for this session only */
+      /* storage unavailable: kept for this session only */
     }
   }
 }

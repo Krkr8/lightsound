@@ -253,41 +253,41 @@ drop `kept`.
 
 **Produces:** `Budget.block(until, group?)`, `Budget.blocked(group): number | null`; setting `limits: Record<string, number>`.
 
-- [ ] Limits belong to a group of addresses (`me/tracks`, `playlists`, …), as Spotify counts them in buckets. While one is
+- [x] Limits belong to a group of addresses (`me/tracks`, `playlists`, …), as Spotify counts them in buckets. While one is
   blocked, its requests are refused here; automatic ones all rest.
-- [ ] Limits survive a restart; one more than 48 hours ahead is ignored.
-- [ ] A wait of up to 60 s is waited out in full, with a message from 10 s. `QUOTA_EXCEEDED` isn't retried.
-- [ ] Saved answers are shown while limited, however old.
+- [x] Limits survive a restart; one more than 48 hours ahead is ignored.
+- [x] A wait of up to 60 s is waited out in full, with a message from 10 s. `QUOTA_EXCEEDED` isn't retried.
+- [x] Saved answers are shown while limited, however old.
 
 ### Task 4.2: Pick up where you left off [m-resume]
 
 **Files:** `src/lib/resume.ts` (new), `core/commands.ts` (`resume`), `src/App.svelte`, `src/lib/ui.svelte.ts`, `electron/main.ts`, `core/settings.ts`.
 
-- [ ] The last song comes back paused, with its playlist and position; Play goes on from there. A device that is playing wins.
-- [ ] The right panel, its tab, and List or Compact are remembered; on Linux the window's size and place too.
+- [x] The last song comes back paused, with its playlist and position; Play goes on from there. A device that is playing wins.
+- [x] The right panel, its tab, and List or Compact are remembered; on Linux the window's size and place too.
 
 ### Task 4.3: Say what is wrong [r-logs, r-keyring, r-config]
 
 **Files:** `core/report.ts` (new), `core/bridge.ts`, `core/commands.ts`, `electron/tokens.ts`, `electron/configDir.ts` (new), `SettingsPage.svelte`, `Onboarding.svelte`.
 
-- [ ] "Copy details for a bug report": version, system, requests per hour, limits and the last 50 errors, without tokens, ids or names. A test feeds it secrets.
-- [ ] Without a keyring, setup and Settings say that the sign-in won't be remembered.
-- [ ] One folder for everything (`$XDG_CONFIG_HOME/lightsound`); an existing sign-in moves once.
+- [x] "Copy details for a bug report": version, system, requests per hour, limits and the last 50 errors, without tokens, ids or names. A test feeds it secrets.
+- [x] Without a keyring, setup and Settings say that the sign-in won't be remembered.
+- [x] One folder for everything (`$XDG_CONFIG_HOME/lightsound`); an existing sign-in moves once.
 
 ### Task 4.4: Tray, start with the computer, old settings [m-tray, p-old]
 
 **Files:** `electron/tray.ts`, `electron/autostart.ts` (new), `src-tauri/src/tray.rs`, `core/settings.ts`.
 
-- [ ] The tray's tooltip and the top of its menu show the song. Linux: "Start with the computer", hidden in the tray.
-- [ ] `bitrate`, `normalisation`, `cache_size_mb` and `engine` go.
+- [x] The tray's tooltip and the top of its menu show the song. Linux: "Start with the computer", hidden in the tray.
+- [x] `bitrate`, `normalisation`, `cache_size_mb` and `engine` go.
 
 ### Task 4.5: Full screen, episodes, formats [m-full, m-podcasts, m-language]
 
 **Files:** `FullScreen.svelte`, `src/components/LyricsView.svelte` (from `LyricsPage.svelte`), `core/models.ts`, `src/lib/format.ts`.
 
-- [ ] Full screen has lyrics, like and volume.
-- [ ] Podcast episodes show in playlists, the queue and the player bar (title, podcast, cover).
-- [ ] Dates and numbers follow the computer's region, still in English.
+- [x] Full screen has lyrics, like and volume.
+- [x] Podcast episodes show in playlists, the queue and the player bar (title, podcast, cover).
+- [x] Dates and numbers follow the computer's region, still in English.
 
 ---
 

@@ -118,6 +118,7 @@ pub fn run() {
             settings::settings_read,
             settings::settings_write,
             media::media_update,
+            tray::tray_song,
             page_wake,
         ])
         .setup(|app| {

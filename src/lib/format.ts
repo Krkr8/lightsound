@@ -1,3 +1,10 @@
+/** The text is English; dates and numbers look as they do in the computer's region ("6 Dec 2026", "46.769.492"). */
+export function localeFor(region: string | null | undefined, system: string): string {
+  const own = region || new Intl.Locale(system).maximize().region;
+  return own && /^[A-Z]{2}$/.test(own) ? `en-${own}` : "en-US";
+}
+const LOCALE = typeof window === "undefined" ? "en-US" : localeFor(window.lightsound?.region, new Intl.DateTimeFormat().resolvedOptions().locale);
+
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(total / 3600);
@@ -15,7 +22,7 @@ export function spokenTime(ms: number): string {
 }
 
 /** Spotify's "Date added" wording: "7 hours ago", "1 week ago", then the date after four weeks. */
-export function formatAddedAt(value: string, now = new Date()): string {
+export function formatAddedAt(value: string, now = new Date(), locale = LOCALE): string {
   const date = new Date(value);
   const secs = Math.floor((now.getTime() - date.getTime()) / 1000);
   const ago = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
@@ -25,11 +32,11 @@ export function formatAddedAt(value: string, now = new Date()): string {
     if (secs < 7 * 86400) return ago(Math.floor(secs / 86400), "day");
     if (secs < 28 * 86400) return ago(Math.floor(secs / (7 * 86400)), "week");
   }
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
 /** "46,769,492" */
-export const formatCount = (n: number): string => n.toLocaleString("en-US");
+export const formatCount = (n: number, locale = LOCALE): string => n.toLocaleString(locale);
 
 export function joinArtists(artists: { name: string }[]): string {
   return artists.map((a) => a.name).join(", ");
@@ -71,7 +78,7 @@ export function releaseYear(date: string | null): string {
 }
 
 /** Spotify release dates come as "2026", "2026-03" or "2026-03-01". */
-export function formatReleaseDate(date: string | null): string {
+export function formatReleaseDate(date: string | null, locale = LOCALE): string {
   if (!date) return "";
   const [y, m, d] = date.split("-").map(Number);
   if (!m) return String(y);
@@ -79,7 +86,7 @@ export function formatReleaseDate(date: string | null): string {
   const opts: Intl.DateTimeFormatOptions = d
     ? { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }
     : { month: "long", year: "numeric", timeZone: "UTC" };
-  return new Intl.DateTimeFormat("en-US", opts).format(when);
+  return new Intl.DateTimeFormat(locale, opts).format(when);
 }
 
 /** "© 2026 Label" / "℗ 2026 Label", without doubling a symbol already in the text. */

@@ -6,6 +6,8 @@ declare global {
     lightsound?: {
       invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
       listen(event: string, cb: (payload: unknown) => void): () => void;
+      /** ISO country code from the system's settings, or "" (Linux only). */
+      region?: string;
       openExternal(url: string): Promise<void>;
       version(): Promise<string>;
       setFullscreen(on: boolean): Promise<void>;

@@ -64,8 +64,17 @@ export class Page {
       p.send("Emulation.setFocusEmulationEnabled", { enabled: true }),
     ]);
     await p.send("Page.navigate", { url: `${inject("site")}?fast${query && `&${query}`}` });
-    await p.until(() => (window as unknown as { __lsNav?: unknown }).__lsNav !== undefined && !!document.querySelector(".app, .wrap"), "the preview to start");
+    await p.#started();
     return p;
+  }
+
+  #started = () =>
+    this.until(() => (window as unknown as { __lsNav?: unknown }).__lsNav !== undefined && !!document.querySelector(".app, .wrap"), "the preview to start");
+
+  /** Starts the app again; the page's storage stays. */
+  async reload(): Promise<void> {
+    await this.eval(() => { Object.assign(window, { __lsNav: undefined }); setTimeout(() => location.reload(), 0); });
+    await this.#started();
   }
 
   async close(): Promise<void> {

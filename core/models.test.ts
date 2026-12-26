@@ -22,10 +22,11 @@ describe("models", () => {
     expect(t.name).toBe("Harbor Lights");
     expect(t.album!.name).toBe("Low Tide Radio");
   });
-  it("playlist items skip null and episodes", () => {
+  it("playlist items skip null and keep episodes", () => {
     const p = m.paging(fx("playlist_items.json"), m.playlistItem);
     const tracks = p.items.map((x, i) => m.playlistItemTrack(x, i)).filter((t) => t !== null);
-    expect(tracks).toHaveLength(2);
+    expect(tracks.map((t) => t!.name)).toContain("Some episode");
+    expect(tracks).toHaveLength(3);
     expect(tracks[0]!.explicit).toBe(true);
   });
   it("a local track has no id", () => {
@@ -43,11 +44,22 @@ describe("models", () => {
     expect(a.copyrights[0].text).toBe("2024 Marlow Fen");
     expect(a.tracks!.items).toHaveLength(2);
   });
-  it("queue drops episodes and nulls", () => {
+  it("an episode names its podcast where a song has artist and album", () => {
+    const image = (url: string) => ({ url, width: 640, height: 640 });
+    const raw = { type: "episode", id: "e1", name: "Ep", uri: "spotify:episode:e1", duration_ms: 9, images: [image("ep")], show: { name: "The Quiet Room", uri: "spotify:show:s", images: [image("show")] } };
+    expect(m.trackFromValue(raw)).toMatchObject({
+      id: "e1", name: "Ep", uri: "spotify:episode:e1", duration_ms: 9,
+      artists: [{ name: "The Quiet Room", uri: null }], album: { name: "The Quiet Room", uri: null, images: [image("ep")] },
+    });
+    expect(m.trackFromValue({ ...raw, images: undefined })!.album!.images).toEqual([image("show")]);
+    expect(m.trackFromValue({ ...raw, type: "chapter" })).toBeNull();
+    const playing = m.toPlayerState(m.currentPlayback({ device: { id: "p", name: "Phone", is_active: true }, is_playing: true, item: raw, context: { uri: "spotify:show:s" } }), 1);
+    expect(playing).toMatchObject({ title: "Ep", artists: [{ name: "The Quiet Room", uri: "" }], albumUri: null, coverUrl: "ep", contextUri: null });
+  });
+  it("queue drops nulls and keeps episodes", () => {
     const q = m.queue(fx("queue.json"));
     expect(q.currently_playing!.name).toBe("Harbor Lights");
-    expect(q.queue).toHaveLength(1);
-    expect(q.queue[0].name).toBe("Slow Weather");
+    expect(q.queue.map((t) => t.name)).toEqual(["Slow Weather", "Ep"]);
   });
   it("search drops null playlists", () => {
     const s = m.searchResults(fx("search.json"));

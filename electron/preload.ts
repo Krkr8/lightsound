@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("lightsound", {
       ipcRenderer.removeListener("ls:event", wrapper);
     };
   },
+  region: process.argv.find((a) => a.startsWith("--region="))?.slice("--region=".length) ?? "",
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke("ls:open-external", String(url)),
   version: (): Promise<string> => ipcRenderer.invoke("ls:version"),
   setFullscreen: (on: boolean): Promise<void> => ipcRenderer.invoke("ls:fullscreen", !!on),

@@ -24,6 +24,11 @@ function state(paused: boolean, repeat_mode: number): SdkState {
 }
 
 describe("sdkStateToPlayerState", () => {
+  it("an episode links to nothing", () => {
+    const s = state(false, 0);
+    Object.assign(s.track!, { uri: "spotify:episode:e", artists: [{ name: "The Quiet Room", uri: "spotify:show:s" }], album: { name: "The Quiet Room", uri: "spotify:show:s", images: [] } });
+    expect(sdkStateToPlayerState(s, 0, 0)).toMatchObject({ artists: [{ name: "The Quiet Room", uri: "" }], albumUri: null });
+  });
   it("maps track and playback", () => {
     const s = sdkStateToPlayerState(state(false, 0), 42, 1000);
     expect(s.playing).toBe(true);

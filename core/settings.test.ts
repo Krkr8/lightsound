@@ -10,7 +10,7 @@ describe("SettingsStore", () => {
   it("missing file gives defaults", () => {
     const s = new SettingsStore(memoryIo(null));
     expect(s.get()).toEqual(DEFAULT_SETTINGS);
-    expect(s.get().bitrate).toBe(320);
+    expect(s.get().volume).toBe(32767);
   });
 
   it("empty or invalid JSON gives defaults", () => {
@@ -20,40 +20,39 @@ describe("SettingsStore", () => {
   });
 
   it("partial file fills defaults", () => {
-    const s = new SettingsStore(memoryIo('{"bitrate":96}')).get();
-    expect(s.bitrate).toBe(96);
-    expect(s.cache_size_mb).toBe(1024);
-    expect(s.engine).toBe("browser");
+    const s = new SettingsStore(memoryIo('{"volume":96}')).get();
+    expect(s).toEqual({ ...DEFAULT_SETTINGS, volume: 96 });
   });
 
   it("wrong types fall back per key", () => {
-    const s = new SettingsStore(memoryIo('{"bitrate":"loud","client_id":5,"device_name":"Desk"}')).get();
-    expect(s.bitrate).toBe(DEFAULT_SETTINGS.bitrate);
-    expect(s.client_id).toBeNull();
-    expect(s.device_name).toBe("Desk");
+    const s = new SettingsStore(memoryIo('{"volume":"loud","client_id":5,"device_name":"Desk","limits":7,"window":"big"}')).get();
+    expect(s).toEqual({ ...DEFAULT_SETTINGS, device_name: "Desk" });
   });
 
   it("update merges and writes once", () => {
-    const io = memoryIo('{"bitrate":96}');
+    const io = memoryIo('{"volume":96}');
     const s = new SettingsStore(io);
-    expect(s.update({ client_id: "abc" })).toEqual({ ...DEFAULT_SETTINGS, bitrate: 96, client_id: "abc" });
+    expect(s.update({ client_id: "abc" })).toEqual({ ...DEFAULT_SETTINGS, volume: 96, client_id: "abc" });
     expect(io.write).toHaveBeenCalledTimes(1);
-    expect(new SettingsStore(io).get()).toEqual({ ...DEFAULT_SETTINGS, bitrate: 96, client_id: "abc" });
+    expect(new SettingsStore(io).get()).toEqual({ ...DEFAULT_SETTINGS, volume: 96, client_id: "abc" });
   });
 
   it("the cache limit is one of those offered", () => {
-    expect(new SettingsStore(memoryIo('{"cache_size_mb":1024}')).get().disk_cache_mb).toBe(150);
     expect(new SettingsStore(memoryIo('{"disk_cache_mb":500}')).get().disk_cache_mb).toBe(500);
     for (const bad of ["7", "-1", '"300"', "1e12"]) expect(new SettingsStore(memoryIo(`{"disk_cache_mb":${bad}}`)).get().disk_cache_mb).toBe(150);
   });
 
-  it("keeps 0.x snake_case keys", () => {
-    const io = memoryIo();
+  it("reads 0.x files and drops what nothing uses any more", () => {
+    const io = memoryIo('{"client_id":"abc","bitrate":320,"normalisation":false,"cache_size_mb":1024,"engine":"librespot"}');
     new SettingsStore(io).update({ device_name: "Desk" });
-    const raw = JSON.parse(io.text ?? "");
-    expect(raw.device_name).toBe("Desk");
-    expect(raw.cache_size_mb).toBe(1024);
-    expect(raw.volume).toBe(32767);
+    expect(JSON.parse(io.text ?? "")).toEqual({ ...DEFAULT_SETTINGS, client_id: "abc", device_name: "Desk" });
+  });
+
+  it("keeps limits and the window's place, if they make sense", () => {
+    const read = (o: object) => new SettingsStore(memoryIo(JSON.stringify(o))).get();
+    const window = { x: -10, y: 0, width: 1000, height: 700, maximized: true };
+    expect(read({ window, limits: { search: 5, bad: "x" } })).toMatchObject({ window, limits: { search: 5 } });
+    expect(read({ window: { ...window, width: null } }).window).toBeNull();
   });
 });
 

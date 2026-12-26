@@ -4,6 +4,7 @@
   import { APP_NAME } from "../lib/app";
   import { isSetUp } from "../lib/auth";
   import { openExternal } from "../lib/transport";
+  import KeyringNotice from "./KeyringNotice.svelte";
 
   let { status, ondone }: { status: AuthStatus; ondone: () => void } = $props();
 
@@ -15,7 +16,7 @@
   let error = $state<string | null>(null);
   let copied = $state(false);
   let skipped = $state(false);
-  let local = $state<AuthStatus>({ hasClientId: false, streaming: false, streamingSaved: false, needsReconnect: false, library: false });
+  let local = $state<AuthStatus>({ hasClientId: false, streaming: false, streamingSaved: false, needsReconnect: false, library: false, keepsSignIn: true });
 
   $effect(() => {
     local = { ...status };
@@ -51,6 +52,7 @@
   <div class="card">
     <h1>Set up {APP_NAME}</h1>
     <p class="lead">You need Spotify Premium. Setup takes about two minutes and happens once.</p>
+    {#if !local.keepsSignIn}<p class="notice"><KeyringNotice /></p>{/if}
 
     <ol>
       <li class:done={local.hasClientId}>
@@ -123,6 +125,7 @@
   .card { width: min(560px, 100%); background: var(--panel); border-radius: 12px; padding: 32px; }
   h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
   .lead { margin: 0 0 24px; color: var(--text-2); }
+  .notice { margin: 0 0 24px; padding: 12px 16px; border-radius: 6px; background: var(--elevated); font-size: 14px; line-height: 1.5; }
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 24px; }
   li { padding-left: 16px; border-left: 2px solid var(--hover); }
   li.done { border-color: var(--accent); }

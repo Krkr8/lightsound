@@ -21,7 +21,10 @@ LightSound is an independent project. It is not made, endorsed or supported by S
 - Time-synced lyrics from [LRCLIB](https://lrclib.net), when it has them.
 - Page colours taken from the cover art.
 - Spotify's keyboard shortcuts (press <kbd>Ctrl</kbd> <kbd>/</kbd> to see them), scroll-wheel
-  volume, media keys, a tray icon, and a device name you can change.
+  volume, media keys, a tray icon that shows the song, and a device name you can change. On Linux
+  it can start with the computer.
+- Starts with the song you stopped at, paused, with its playlist and position.
+- Shows podcast episodes in playlists, the queue and the player bar.
 - Updates itself: when a new release is out, an update button appears in the top bar.
 
 ## What you need
@@ -132,7 +135,9 @@ Measure your own with [`tools/measure-memory.py`](tools/measure-memory.py) on Li
 - **What it remembers:** to open quickly, LightSound keeps the last answers from Spotify on your
   computer: your playlists, saved albums, newest Liked Songs, recently played songs, and pages
   you opened. They are not encrypted, stay in the same page data as the settings of the
-  interface, and are deleted when you log out.
+  interface, and are deleted when you log out. So is the last song you played.
+- **Bug reports:** "Copy details" in Settings puts the version, your system, request counts and
+  recent errors on the clipboard, without sign-ins, names or music. Nothing is sent.
 - LightSound connects to these places, on both platforms:
   - **Spotify:** the Web API and sign-in, the player script from `sdk.scdn.co`, and the audio
     streams. Spotify sees your account and what you play, as with any Spotify app.
@@ -152,7 +157,8 @@ Measure your own with [`tools/measure-memory.py`](tools/measure-memory.py) on Li
     stay in the app's own process.
 - **Removing everything:** uninstalling removes the app but keeps your sign-ins and settings,
   so a reinstall picks up where you left off. To remove those too:
-  - **Linux:** delete `~/.config/lightsound/`. The keyring also keeps the key that encrypted
+  - **Linux:** delete `~/.config/lightsound/`, and `~/.config/autostart/lightsound.desktop` if
+    you turned on "Start with the computer". The keyring also keeps the key that encrypted
     your sign-ins, as a "Chromium Safe Storage" entry for LightSound; you can delete it in your
     keyring app (such as Seahorse or KWalletManager).
   - **Windows:** delete `%APPDATA%\lightsound\` and `%LOCALAPPDATA%\io.github.krkr8.lightsound\`,

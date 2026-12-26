@@ -54,4 +54,11 @@ describe("the whole list", () => {
     await p.gone("main [role=status]");
     expect(await likedAsked(p)).toEqual([0, 50, 100, 100, 150, 200]);
   });
+
+  test("entries Spotify knows nothing about are counted, not hidden without a word", async () => {
+    p = await Page.open("gone");
+    await p.go({ name: "playlist", id: "pl0" });
+    await p.see(["main .note", "1 entry of this playlist can't be shown. Spotify sends no details about it."]);
+    expect(await p.count(ROW)).toBe(13);
+  });
 });

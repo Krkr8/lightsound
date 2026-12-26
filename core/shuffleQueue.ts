@@ -25,7 +25,8 @@ export function shuffled<T>(list: readonly T[], random: Random = Math.random): T
 }
 
 const playable = (t: Track) => !t.is_local && t.is_playable !== false;
-const isSong = (uri: string) => uri.startsWith("spotify:track:");
+/** Podcast episodes count too. */
+export const isSong = (uri: string): boolean => /^spotify:(track|episode):/.test(uri);
 
 /** URIs of the songs that a play request accepts. */
 export const songUris = (tracks: Track[]): string[] => tracks.filter(playable).map((t) => t.uri).filter(isSong);

@@ -1,7 +1,7 @@
-import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, session, shell, webFrameMain, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, screen, session, shell, webFrameMain, type WebContents } from "electron";
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
-import { homedir } from "node:os";
+import { arch, homedir, release } from "node:os";
 import { join } from "node:path";
 import { dispatch, toEnvelope } from "../core/bridge";
 import { allowPermission, startupFailureMessage } from "./security";
@@ -11,23 +11,36 @@ import { ConnectClient } from "../core/connect";
 import { SDK_ORIGIN, mediaShim } from "../core/mediaShim";
 import { LoginGate, registry, type Ctx, type Runtime } from "../core/commands";
 import { startServer } from "./server";
-import { SettingsStore } from "../core/settings";
-import { fileSettingsIo, settingsFilePath } from "./settingsFile";
+import { SettingsStore, limitStore } from "../core/settings";
+import { LastSong } from "../core/lastSong";
+import { fileLastStore, fileSettingsIo, settingsFilePath } from "./settingsFile";
 import { TokenStore } from "./tokens";
 import { Auth, METADATA_CLIENT_ID } from "../core/auth";
 import { signIn } from "./signIn";
 import { Budget } from "../core/budget";
+import type { PlayerState } from "../core/models";
 import { Poller } from "../core/poller";
 import { WebApi } from "../core/webapi";
 import { Updater, inertBackend } from "../core/updater";
 import { canElevate, electronUpdaterBackend } from "./updater-backend";
-import { createTray, showWindow } from "./tray";
+import { createTray, showWindow, type AppTray } from "./tray";
+import { traySong } from "../core/trayText";
+import { ErrorLog } from "../core/report";
+import { Autostart, HIDDEN } from "./autostart";
+import { configBase, configDir, moveOldProfile } from "./configDir";
+import { MIN, openAt } from "./windowPlace";
 import { migrateFromLegacy, type MigrateIo } from "./migrate";
 import { DesktopLinks } from "./links";
 
-app.setPath("userData", join(homedir(), ".config", "lightsound"));
+const dir = configDir();
+try {
+  moveOldProfile(dir, join(homedir(), ".config", "lightsound"));
+} catch (err) {
+  console.warn("could not move the old profile:", (err as Error).message);
+}
+app.setPath("userData", dir);
 
-const settings = new SettingsStore(fileSettingsIo(settingsFilePath()));
+const settings = new SettingsStore(fileSettingsIo(settingsFilePath(dir)));
 // Chromium reads this before the app is ready. Its cache holds played songs and covers; left alone it grows
 // to hundreds of MB.
 app.commandLine.appendSwitch("disk-cache-size", String(settings.get().disk_cache_mb * 1024 * 1024));
@@ -38,7 +51,7 @@ const electronCipher = {
   decrypt: (b: Buffer) => safeStorage.decryptString(b),
 };
 // Starts memory-only; initTokens swaps in the encrypted store once the app is ready.
-let tokens = new TokenStore(join(homedir(), ".config", "lightsound"), noEncryption);
+let tokens = new TokenStore(dir, noEncryption);
 
 const migrateIo: MigrateIo = {
   secretTool: (args) =>
@@ -51,7 +64,7 @@ const migrateIo: MigrateIo = {
 /** Opens the token store and moves a 0.x sign-in over once. Never blocks or fails startup. */
 async function initTokens(): Promise<void> {
   try {
-    tokens = new TokenStore(app.getPath("userData"), electronCipher);
+    tokens = new TokenStore(dir, electronCipher);
     const r = await migrateFromLegacy(migrateIo, tokens, settings, join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "lightsound"));
     if (r === "failed") console.warn("could not migrate the 0.x sign-in; showing sign-in instead");
   } catch (err) {
@@ -60,7 +73,7 @@ async function initTokens(): Promise<void> {
 }
 let win: BrowserWindow | null = null;
 let quitting = false;
-let tray: Tray | null = null;
+let tray: AppTray | null = null;
 let closeServer = null as (() => Promise<void>) | null;
 
 /** http(s) goes to the system browser; everything else is dropped. */
@@ -73,7 +86,11 @@ function openExternal(url: string): void {
   }
 }
 
-const emit = (event: string, payload: unknown): void => win?.webContents.send("ls:event", event, payload);
+const emit = (event: string, payload: unknown): void => {
+  if (event === "player-state") tray?.song(traySong(payload as PlayerState));
+  win?.webContents.send("ls:event", event, payload);
+};
+const log = new ErrorLog();
 const auth = new Auth(
   {
     load: (k) => tokens.load(k),
@@ -83,7 +100,7 @@ const auth = new Auth(
   (kind) => (kind === "metadata" ? METADATA_CLIENT_ID : settings.get().client_id),
 );
 auth.onRevoked((kind) => emit(kind === "webapi" ? "auth-revoked" : "player-disconnected", null));
-const budget = new Budget((e, p) => emit(e, p));
+const budget = new Budget((e, p) => emit(e, p), Date.now, limitStore(settings));
 // Dev-only: print the rolling one-hour Web API call count every minute (release check).
 if (process.env.LIGHTSOUND_LOG_BUDGET) {
   setInterval(() => console.log("BUDGET", JSON.stringify({ at: new Date().toISOString(), ...budget.perHour() })), 60_000).unref();
@@ -92,13 +109,16 @@ const api = new WebApi(auth, { budget });
 const links = new DesktopLinks(process.argv);
 const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
 
+const last = new LastSong(fileLastStore(join(dir, "last-song.json")), runtime);
+last.restore(settings.get().volume);
+
 const poller = new Poller({ api, runtime, emit, budget });
 const ctx: Ctx = {
   emit,
   settings,
   api,
   auth,
-  tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k) },
+  tokens: { load: (k) => tokens.load(k), save: (k, t) => tokens.save(k, t), clear: (k) => tokens.clear(k), kept: () => tokens.kept() },
   runtime,
   lyrics: new LyricsClient({ version: app.getVersion() }),
   meta: new MetadataClient({ token: (force) => auth.accessToken("metadata", force) }),
@@ -109,6 +129,7 @@ const ctx: Ctx = {
   setLocalPlaying: (v) => poller.setLocalPlaying(v),
   signIn: (o) => signIn({ ...o, open: (url) => shell.openExternal(url) }),
   login: new LoginGate(),
+  last,
   restart: () => {
     // Give the page a moment to disconnect its player and show the notice. The relaunched
     // process inherits this environment, and Chromium has set CHROME_DESKTOP in it, which
@@ -120,6 +141,13 @@ const ctx: Ctx = {
     }, 800);
   },
   links: app.isPackaged ? links : undefined,
+  autostart: app.isPackaged ? new Autostart(configBase()) : undefined,
+  log,
+  about: () => [
+    `LightSound ${app.getVersion()}${app.isPackaged ? "" : " (from source)"}`,
+    `System: Linux ${release()} ${arch()}, ${process.env.XDG_CURRENT_DESKTOP || "unknown desktop"}, ${process.env.XDG_SESSION_TYPE || "unknown session"}`,
+    `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}`,
+  ],
   updater: new Updater({
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -166,8 +194,19 @@ function setupTray(): void {
       show: () => showWindow(win),
       quit: () => app.quit(),
     });
+    tray.song(traySong(runtime.lastState));
   } catch (err) {
     console.warn("tray unavailable:", (err as Error).message);
+  }
+}
+
+/** Kept while the window still exists: it is asked for its place when it closes or hides. */
+function rememberPlace(): void {
+  if (!win) return;
+  try {
+    settings.update({ window: { ...win.getNormalBounds(), maximized: win.isMaximized() } });
+  } catch (err) {
+    console.warn("could not save the window's place:", (err as Error).message);
   }
 }
 
@@ -192,11 +231,15 @@ async function createWindow(): Promise<void> {
     allowPermission(permission, requestingOrigin, origin),
   );
 
+  setupTray();
+  // Started with the computer. Without a tray there would be no way to open it.
+  const hidden = process.argv.includes(HIDDEN) && tray !== null;
+  const { window: place } = settings.get();
   win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 900,
-    minHeight: 600,
+    ...openAt(place, screen.getAllDisplays().map((d) => d.workArea)),
+    show: !hidden,
+    minWidth: MIN.width,
+    minHeight: MIN.height,
     backgroundColor: "#000000",
     title: "LightSound",
     autoHideMenuBar: true,
@@ -206,14 +249,19 @@ async function createWindow(): Promise<void> {
       nodeIntegration: false,
       spellcheck: false,
       preload: join(__dirname, "preload.cjs"),
+      // The page only knows the language; dates follow LC_TIME.
+      additionalArguments: [`--region=${app.getLocaleCountryCode()}`],
     },
   });
+  if (hidden) poller.setVisible(false);
+  if (place?.maximized) hidden ? win.once("show", () => win?.maximize()) : win.maximize();
   win.on("show", () => poller.setVisible(true));
   win.on("restore", () => poller.setVisible(true));
   win.on("focus", () => poller.setVisible(true));
   win.on("hide", () => poller.setVisible(false));
   win.on("minimize", () => poller.setVisible(false));
   win.on("close", (e) => {
+    rememberPlace();
     if (!quitting && settings.get().close_to_tray && tray) {
       e.preventDefault();
       win?.hide();
@@ -256,7 +304,6 @@ async function createWindow(): Promise<void> {
     });
   }
 
-  setupTray();
   await win.loadURL(url);
   poller.start();
   emit("startup-done", null);
@@ -275,6 +322,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
   });
   app.on("will-quit", () => {
+    last.keep();
     tray?.destroy();
     poller.stop();
     void closeServer?.();

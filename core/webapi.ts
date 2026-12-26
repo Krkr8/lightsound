@@ -7,8 +7,12 @@ import { Recent } from "./recent";
 import type { TokenKind } from "./types";
 
 const BASE = "https://api.spotify.com/v1";
-/** A Retry-After above this many seconds is treated as a quota block, not a pause. */
+/** A Retry-After up to this many seconds is waited out; a longer one is a limit that the user is told about. */
 const LONG_LIMIT_SECS = 60;
+/** Player commands wait no longer than this: a pause carried out half a minute later is wrong. */
+const PLAYER_PATIENCE_SECS = 5;
+/** From this many seconds the user is told why nothing happens. */
+const TELL_SECS = 10;
 /** Pause before a read whose connection failed is tried again. */
 const RETRY_MS = 300;
 /** A connection can die without a word (after sleep, say): a request that takes longer than this has failed. */
@@ -17,15 +21,18 @@ export const OFFLINE = "Couldn't reach Spotify. Check your internet connection."
 
 export type ApiErrorKind = "unauthorized" | "rate-limited" | "http" | "network";
 
+function errorIn(body: string): { message?: unknown; reason?: unknown } {
+  try {
+    return (JSON.parse(body) as { error?: { message?: unknown; reason?: unknown } } | null)?.error ?? {};
+  } catch {
+    return {}; // not JSON
+  }
+}
+
 /** What to tell the user about an error response; Spotify's own words are only used when they say more. */
 function explain(status: number, body: string): string {
   if (status >= 500) return `Spotify has a problem right now (${status}). Try again in a moment.`;
-  let error: { message?: unknown; reason?: unknown } = {};
-  try {
-    error = (JSON.parse(body) as { error?: typeof error }).error ?? {};
-  } catch {
-    /* not JSON */
-  }
+  const error = errorIn(body);
   const said = typeof error.message === "string" ? error.message : "";
   if (error.reason === "NO_ACTIVE_DEVICE") return "No Spotify device is active. Start a song here or open Spotify on another device.";
   if (error.reason === "PREMIUM_REQUIRED") return "Spotify Premium is required for that.";
@@ -53,7 +60,7 @@ export class ApiError extends Error {
   static network = (cause: unknown) => new ApiError("network", OFFLINE, undefined, undefined, cause);
 }
 
-/** A 429, or an automatic call refused while a long rate limit is in force. */
+/** A 429, or a call refused here while a long rate limit is in force. */
 export class RateLimited extends ApiError {
   constructor(secs: number, now = Date.now()) {
     super("rate-limited", limitMessage(now + secs * 1000, now), 429, secs);
@@ -81,7 +88,9 @@ export function fillAlbum(tracks: m.Track[], album: m.AlbumRef): void {
  * each song and album is sold in, and a playlist's details repeat its first 100 songs: about ten times the data.
  */
 const PLAYLIST_FIELDS = "id,name,uri,description,images,owner(id,display_name,uri),snapshot_id,items(total)";
-const TRACK_FIELDS = "type,id,name,uri,duration_ms,explicit,is_local,is_playable,artists(id,name,uri),album(id,name,uri,images)";
+const TRACK_FIELDS = "type,id,name,uri,duration_ms,explicit,is_local,is_playable,artists(id,name,uri),album(id,name,uri,images),images,show(name,images)";
+/** Without it, Spotify leaves podcast episodes out or sends them as broken songs. */
+const TYPES = "additional_types=track,episode";
 const PLAYLIST_ITEM_FIELDS = `limit,offset,total,next,items(added_at,item(${TRACK_FIELDS}))`;
 
 /** Splits URIs into request-sized chunks (Spotify accepts at most 40 per library call). */
@@ -117,12 +126,23 @@ export function volumePercent(v: number): number {
   return Math.floor((v * 100 + 32767) / 65535);
 }
 
-/** Seconds to wait after a 429; default 5, capped at 30. */
+/** Seconds to wait after a 429; 5 when Spotify doesn't say. */
 export function retryAfterSecs(header: string | null | undefined): number {
-  return header != null && /^\s*\d+\s*$/.test(header) ? Math.min(Number(header), 30) : 5;
+  return header != null && /^\s*\d+\s*$/.test(header) ? Number(header) : 5;
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+/**
+ * The addresses that share a limit: `/me/tracks?limit=50` and `/me/tracks/contains` are "me/tracks",
+ * `/albums/x/tracks` is "albums". Changes count apart, so a limit on asking what is playing leaves
+ * Pause working.
+ */
+export function limitGroup(method: string, path: string): string {
+  const [first = "", second] = path.split("?")[0].split("/").filter(Boolean);
+  const group = first === "me" && second ? `me/${second}` : first;
+  return method === "GET" ? group : `change ${group}`;
+}
 
 export class WebApi {
   private readonly base: string;
@@ -146,8 +166,9 @@ export class WebApi {
   /** Sends a request with auth; refreshes once on 401 and waits once on a short 429. */
   private async send(method: Method, path: string, body: unknown, o: Opts): Promise<string> {
     const automatic = o.automatic ?? false;
-    const until = this.budget.blockedUntil;
-    if (automatic && until !== null) throw ApiError.rateLimited(Math.max(1, Math.ceil((until - this.now()) / 1000)), this.now());
+    const group = limitGroup(method, path);
+    const until = automatic ? this.budget.blockedUntil : this.budget.blocked(group);
+    if (until !== null) throw ApiError.rateLimited(Math.max(1, Math.ceil((until - this.now()) / 1000)), this.now());
     let access = await this.token(false);
     let refreshed = false;
     let waited = false;
@@ -170,14 +191,17 @@ export class WebApi {
         refreshed = true;
         access = await this.token(true);
       } else if (status === 429) {
-        const header = resp.headers.get("retry-after");
-        const raw = header !== null && /^\s*\d+\s*$/.test(header) ? Number(header) : null;
-        if (raw !== null && raw > LONG_LIMIT_SECS) {
-          this.budget.block(this.now() + raw * 1000);
-          throw ApiError.rateLimited(raw, this.now());
+        const secs = retryAfterSecs(resp.headers.get("retry-after"));
+        const until = this.now() + secs * 1000;
+        const quota = errorIn(await resp.text().catch(() => "")).reason === "QUOTA_EXCEEDED";
+        // The app's share is used up: asking again only makes it worse.
+        if (secs > LONG_LIMIT_SECS || quota) {
+          const rest = Math.max(secs, LONG_LIMIT_SECS);
+          this.budget.block(this.now() + rest * 1000, group);
+          throw ApiError.rateLimited(rest, this.now());
         }
-        const secs = retryAfterSecs(header);
-        if (waited) throw ApiError.rateLimited(secs, this.now());
+        if (waited || (group === "change me/player" && secs > PLAYER_PATIENCE_SECS)) throw ApiError.rateLimited(secs, this.now());
+        if (secs >= TELL_SECS && !automatic) this.budget.announce(until);
         waited = true;
         await this.sleep(secs * 1000);
       } else if (resp.ok) {
@@ -232,7 +256,7 @@ export class WebApi {
     m.paging(await this.getJson(`/me/playlists?limit=50&offset=${offset}`, o), m.playlistSummary);
   playlist = async (id: string, o: Opts = {}) => m.playlist(await this.getJson(`/playlists/${id}?fields=${encodeQuery(PLAYLIST_FIELDS)}`, o));
   playlistItems = async (id: string, offset = 0, o: Opts = {}) =>
-    m.paging(await this.getJson(`/playlists/${id}/items?limit=100&offset=${offset}&fields=${encodeQuery(PLAYLIST_ITEM_FIELDS)}`, o), m.playlistItem);
+    m.paging(await this.getJson(`/playlists/${id}/items?limit=100&offset=${offset}&${TYPES}&fields=${encodeQuery(PLAYLIST_ITEM_FIELDS)}`, o), m.playlistItem);
 
   async search(q: string, types: string[], offset = 0, o: Opts = {}) {
     return m.searchResults(await this.getJson(`/search?q=${encodeQuery(q)}&type=${types.join(",")}&limit=10&offset=${offset}`, o));
@@ -244,6 +268,11 @@ export class WebApi {
   async followedArtists(after: string | null = null, o: Opts = {}) {
     const a = after ? `&after=${encodeQuery(after)}` : "";
     return m.followedArtists(await this.getJson(`/me/following?type=artist&limit=50${a}`, o));
+  }
+
+  /** Another Client ID starts without limits. */
+  newApp(): void {
+    this.budget.clear();
   }
 
   /** Drops remembered albums and artists (on log-out). */
@@ -306,7 +335,7 @@ export class WebApi {
 
   /** What is playing and where; null when nothing is (Spotify answers 204). */
   async currentPlayback(o: Opts = {}): Promise<m.CurrentPlayback | null> {
-    const text = await this.read("/me/player", o);
+    const text = await this.read(`/me/player?${TYPES}`, o);
     if (!text.trim()) return null;
     try {
       return m.currentPlayback(JSON.parse(text));

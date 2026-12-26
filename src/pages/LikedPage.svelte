@@ -14,7 +14,8 @@
   import ListStatus from "../components/ListStatus.svelte";
   import TrackTools from "../components/TrackTools.svelte";
   import Cover from "../components/Cover.svelte";
-  import { filterTracks, sortTracks, type TrackSort, type TrackView } from "../lib/trackSort";
+  import { filterTracks, sortTracks, type TrackSort } from "../lib/trackSort";
+  import { ui } from "../lib/ui.svelte";
   import { imageFor } from "../lib/format";
   import LikedArt from "../components/LikedArt.svelte";
   import TrackTable from "../components/TrackTable.svelte";
@@ -24,12 +25,11 @@
   const KEEP_MS = 7 * DAY;
   const era = store.begin();
   /** What this visit had, for coming back to it. */
-  interface Visit { list: SongListSnapshot<SavedTrack>; mark: string; total: number | null; sort: TrackSort; view: TrackView; query: string }
+  interface Visit { list: SongListSnapshot<SavedTrack>; mark: string; total: number | null; sort: TrackSort; query: string }
   const entry = router.entry;
   const back = entry.kept.get("liked") as Visit | undefined;
 
   let sort = $state<TrackSort>(back?.sort ?? "added");
-  let view = $state<TrackView>(back?.view ?? "list");
   let query = $state(back?.query ?? "");
   let scroller = $state<HTMLDivElement | null>(null);
   let mark = $state.raw(back?.mark ?? "");
@@ -68,7 +68,7 @@
   );
   if (back) list.restore(back.list);
   $effect(() => {
-    entry.kept.set("liked", { list: list.snapshot(), mark, total: library.likedTotal, sort, view, query } satisfies Visit);
+    entry.kept.set("liked", { list: list.snapshot(), mark, total: library.likedTotal, sort, query } satisfies Visit);
   });
 
   /** Searching and most sort orders need every song; otherwise pages load while scrolling. */
@@ -90,16 +90,16 @@
     if (!back) {
       const old = await store.get<KeptLiked>("liked");
       if (!open) return;
-      if (!old || Date.now() - old.at >= KEEP_MS) return load();
+      if (!old) return load();
       heart(old.value.page, true);
       list.show(old.value.page);
-      mark = old.value.mark;
+      mark = Date.now() - old.at < KEEP_MS ? old.value.mark : ""; // too old: loaded again in full
     }
     // Later pages wait until it is known that what is shown still fits them.
     const known = mark;
     const check = library.likedMark().then((now) => {
       if (now === known) return;
-      before = list.complete ? list.items : [];
+      before = known && list.complete ? list.items : [];
       list.again();
       load();
     });
@@ -149,10 +149,10 @@
     <strong>{library.me?.display_name ?? "You"}</strong>
     {#if count !== null}<span>• {count} {count === 1 ? "song" : "songs"}</span>{/if}
   {/snippet}
-  {#snippet tools()}<TrackTools bind:sort bind:view bind:query searchLabel="Search in Liked Songs" />{/snippet}
+  {#snippet tools()}<TrackTools bind:sort bind:query searchLabel="Search in Liked Songs" />{/snippet}
   {#if all && !list.complete}{@render status()}{/if}
   {#if rows.length}
-    <TrackTable tracks={rows.map((r) => r.track)} addedAt={rows.map((r) => r.added ?? "")} showAdded {view} regions
+    <TrackTable tracks={rows.map((r) => r.track)} addedAt={rows.map((r) => r.added ?? "")} showAdded view={ui.trackView} regions
       onplay={(t) => play(t)} ontoggle={() => run(api.togglePlay())} />
   {/if}
   {#if !all || list.complete}{@render status()}{/if}

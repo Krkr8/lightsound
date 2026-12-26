@@ -128,6 +128,8 @@
     };
   });
 
+  $effect(() => ui.remember());
+
   $effect(() => {
     if (ready) library.load();
   });

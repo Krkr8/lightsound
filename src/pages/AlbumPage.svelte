@@ -18,7 +18,7 @@
   import TrackTools from "../components/TrackTools.svelte";
   import SavedIcon from "../components/SavedIcon.svelte";
   import { albumItem, openItemMenuAt, toggleSaved, type Item } from "../lib/itemMenu";
-  import type { TrackView } from "../lib/trackSort";
+  import { ui } from "../lib/ui.svelte";
   import TrackTable from "../components/TrackTable.svelte";
   import ArtistLinks from "../components/ArtistLinks.svelte";
   import Shelf from "../components/Shelf.svelte";
@@ -86,7 +86,6 @@
     }
   }
 
-  let view = $state<TrackView>("list");
 
   $effect(() => {
     const uris = tracks.map((t) => t.uri);
@@ -140,9 +139,9 @@
         <button class="act" aria-label="More options for {album.name}" onclick={(e) => item && openItemMenuAt(e.currentTarget, item)}><Ellipsis size={32} /></button>
       {/if}
     {/snippet}
-    {#snippet tools()}<TrackTools bind:view sortable={false} />{/snippet}
+    {#snippet tools()}<TrackTools sortable={false} />{/snippet}
     {#if album}
-      <TrackTable {tracks} {view} regions mark={song} showCover={false} showAlbum={false} extra={playsColumn} extraLabel="Plays"
+      <TrackTable {tracks} view={ui.trackView} regions mark={song} showCover={false} showAlbum={false} extra={playsColumn} extraLabel="Plays"
         onplay={(t) => album && run(api.playContext(album.uri, t.uri))} ontoggle={() => run(api.togglePlay())} />
       {#if loadingMore}<p class="loading">Loading songs…</p>{/if}
 

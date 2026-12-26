@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { dispatch } from "./bridge";
 import { registry, type Ctx } from "./commands";
 import { Budget } from "./budget";
-import { ApiError, WebApi } from "./webapi";
+import { ApiError, OFFLINE, WebApi } from "./webapi";
 import { ConnectError } from "./connect";
-import type { PlayerState } from "./models";
+import { LIKED, type PlayerState } from "./models";
+import { ErrorLog } from "./report";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 import type { Token } from "./types";
 
@@ -438,10 +439,112 @@ describe("Web API only commands aim at the SDK device", () => {
   });
 });
 
+describe("the song from last time", () => {
+  const song = "spotify:track:a";
+  const state = (o: object = {}) => ({
+    trackUri: song, title: "A", artists: [], album: null, albumUri: null, coverUrl: null, playing: false, positionMs: 61_000,
+    durationMs: 200_000, volume: 5, shuffle: false, repeat: "off", updatedAtMs: 0, device: null, contextUri: null, ...o,
+  });
+  function restored(o: { state?: object; list?: string[]; listFrom?: string; api?: Record<string, (...a: unknown[]) => unknown>; remote?: boolean } = {}) {
+    const f = fake({ remote: o.remote, api: { me: async () => ({ id: "u" }), ...o.api } });
+    const s = state(o.state) as never;
+    Object.assign(f.ctx.runtime, { lastState: s, localState: s, resume: true, list: o.list, listFrom: o.listFrom });
+    f.ctx.last = { keep: vi.fn(), clear: vi.fn() };
+    return f;
+  }
+  const commands = (f: ReturnType<typeof fake>) => f.calls.filter(([name]) => name !== "me");
+
+  it("Play starts it where it was, from its playlist", async () => {
+    const f = restored({ state: { contextUri: "spotify:playlist:p", shuffle: true, repeat: "context" } });
+    await run(f.ctx, "toggle_play");
+    expect(commands(f)).toEqual([
+      ["playOn", "dev1", { context_uri: "spotify:playlist:p", offset: { uri: song }, position_ms: 61_000 }],
+      ["shuffleOn", "dev1", true],
+      ["repeatOn", "dev1", "context"],
+    ]);
+    expect(f.events).toEqual([["player-state", expect.objectContaining({ playing: true, positionMs: 61_000 })]]);
+    // From then on the player has it.
+    await run(f.ctx, "toggle_play");
+    expect(f.events.at(-1)).toEqual(["engine-command", { op: "toggle" }]);
+  });
+  it("Liked Songs, a sorted list and a single song", async () => {
+    const liked = restored({ state: { contextUri: LIKED } });
+    await run(liked.ctx, "toggle_play");
+    expect(commands(liked)[0][2]).toMatchObject({ context_uri: "spotify:user:u:collection" });
+    const list = restored({ state: { contextUri: LIKED }, list: ["spotify:track:b", song], listFrom: LIKED });
+    await run(list.ctx, "toggle_play");
+    expect(commands(list)[0][2]).toEqual({ uris: ["spotify:track:b", song], offset: { uri: song }, position_ms: 61_000 });
+    const single = restored();
+    await run(single.ctx, "toggle_play");
+    expect(commands(single)[0][2]).toEqual({ uris: [song], offset: { uri: song }, position_ms: 61_000 });
+  });
+  it("plays the song alone when its playlist is gone", async () => {
+    const playOn = vi.fn(async (_d: unknown, body: unknown) => { if ((body as { context_uri?: string }).context_uri) throw ApiError.http(404, ""); });
+    await run(restored({ state: { contextUri: "spotify:playlist:p" }, api: { playOn: playOn as never } }).ctx, "toggle_play");
+    expect(playOn).toHaveBeenLastCalledWith("dev1", { uris: [song], offset: { uri: song }, position_ms: 61_000 });
+  });
+  it("Next starts it and goes on; Previous starts it from the beginning", async () => {
+    const next = restored({ state: { contextUri: "spotify:album:x" } });
+    await run(next.ctx, "next");
+    expect(commands(next).map(([n]) => n)).toEqual(["playOn", "nextOn"]);
+    const prev = restored({ state: { contextUri: "spotify:album:x" } });
+    await run(prev.ctx, "prev");
+    expect(commands(prev)).toEqual([["playOn", "dev1", expect.objectContaining({ position_ms: 0 })]]);
+  });
+  it("seeking, shuffle and repeat change what Play will do, without a request", async () => {
+    const f = restored();
+    await run(f.ctx, "seek", { positionMs: 9000 });
+    await run(f.ctx, "set_shuffle", { on: true });
+    await run(f.ctx, "set_repeat", { mode: "track" });
+    expect(f.calls).toEqual([]);
+    expect(f.ctx.runtime.lastState).toMatchObject({ positionMs: 9000, shuffle: true, repeat: "track" });
+    await run(f.ctx, "toggle_play");
+    expect(commands(f)[0][2]).toMatchObject({ position_ms: 9000 });
+  });
+  it("the empty player doesn't clear it; another song does", async () => {
+    const f = restored();
+    await run(f.ctx, "report_state", { state: { trackUri: null, playing: false, volume: 9, positionMs: 0 } });
+    expect(f.ctx.runtime.lastState).toMatchObject({ trackUri: song, volume: 9 });
+    expect(f.ctx.last!.keep).not.toHaveBeenCalled();
+    await run(f.ctx, "report_state", { state: { trackUri: "spotify:track:b", playing: true, volume: 9, positionMs: 0 } });
+    expect(f.ctx.runtime).toMatchObject({ resume: false, lastState: { trackUri: "spotify:track:b" } });
+    expect(f.ctx.last!.keep).toHaveBeenCalledTimes(1);
+  });
+  it("can be tried again after a failure", async () => {
+    let fails = true;
+    const f = restored({ api: { playOn: async () => { if (fails) throw ApiError.network("x"); } } });
+    await expect(run(f.ctx, "toggle_play")).rejects.toBe(OFFLINE);
+    expect(f.ctx.runtime.lastState).toMatchObject({ playing: false, trackUri: song });
+    fails = false;
+    await run(f.ctx, "toggle_play");
+    expect(f.calls.filter(([n]) => n === "playOn")).toHaveLength(2);
+  });
+  it("a device that is active elsewhere gets the buttons", async () => {
+    const f = restored({ remote: true });
+    await run(f.ctx, "next");
+    expect(f.calls).toEqual([["nextOn", null]]);
+  });
+});
+
+describe("report", () => {
+  it("tells what is needed and nothing private", async () => {
+    const { ctx } = fake({ tokens: { webapi: goodToken } });
+    const log = new ErrorLog(() => Date.UTC(2026, 11, 26, 14, 3, 5));
+    Object.assign(ctx, { log, about: () => ["LightSound 1.4.0"], api: { budget: new Budget() } });
+    ctx.tokens.kept = () => false;
+    await expect(run(ctx, "play_tracks", { uris: [] })).rejects.toBe("Nothing to play.");
+    await run(ctx, "log_error", { message: "x is not a function" });
+    const text = (await run(ctx, "report")) as string;
+    expect(text).toContain("LightSound 1.4.0\nPlayer: ready\nSigned in: library (not stored: no keyring)\nRequests to Spotify in the last hour: 0 from you, 0 automatic\nSpotify's limits: none");
+    expect(text).toMatch(/2026-12-26 14:03:05 play_tracks: Nothing to play\.\n2026-12-26 14:03:05 page: x is not a function$/);
+    expect(text).not.toContain(ctx.settings.get().client_id);
+  });
+});
+
 describe("budget", () => {
   function limited() {
     const budget = new Budget();
-    budget.block(Date.now() + 3_600_000);
+    budget.block(Date.now() + 3_600_000, "me/tracks");
     const f = vi.fn(async () => new Response("[true]"));
     const api = new WebApi({ accessToken: async () => "t" }, { budget, fetch: f as unknown as typeof fetch });
     const { ctx } = fake();
@@ -454,7 +557,7 @@ describe("budget", () => {
     await expect(run(ctx, "queue", { automatic: true })).rejects.toMatch(/limiting requests/);
     expect(f).not.toHaveBeenCalled();
   });
-  it("user library_contains still goes through while rate-limited", async () => {
+  it("user library_contains still goes through while another address is limited", async () => {
     const { ctx, f } = limited();
     expect(await run(ctx, "library_contains", { uris: ["a"] })).toEqual([true]);
     expect(f).toHaveBeenCalledTimes(1);
@@ -507,9 +610,9 @@ describe("rename_device", () => {
 
 describe("auth_status", () => {
   it("reflects tokens and scopes", async () => {
-    expect(await run(fake().ctx, "auth_status")).toEqual({ hasClientId: true, streaming: false, streamingSaved: false, needsReconnect: false, library: false });
+    expect(await run(fake().ctx, "auth_status")).toEqual({ hasClientId: true, streaming: false, streamingSaved: false, needsReconnect: false, library: false, keepsSignIn: true });
     const t = fake({ tokens: { webapi: { ...goodToken, scopes: ["user-read-email"] }, metadata: goodToken } });
-    expect(await run(t.ctx, "auth_status")).toEqual({ hasClientId: true, streaming: true, streamingSaved: true, needsReconnect: true, library: true });
+    expect(await run(t.ctx, "auth_status")).toEqual({ hasClientId: true, streaming: true, streamingSaved: true, needsReconnect: true, library: true, keepsSignIn: true });
   });
 });
 
@@ -545,11 +648,8 @@ describe("sign-in and settings", () => {
     expect(ctx.runtime.engineDeviceId).toBeNull();
     expect(ctx.restart).toHaveBeenCalledTimes(1);
   });
-  it("update_settings ignores engine", async () => {
-    const { ctx } = fake();
-    const s = (await run(ctx, "update_settings", { engine: "librespot", closeToTray: true })) as Settings;
-    expect(s.close_to_tray).toBe(true);
-    expect(s.engine).toBe("browser");
+  it("update_settings changes the close button", async () => {
+    expect(((await run(fake().ctx, "update_settings", { closeToTray: true })) as Settings).close_to_tray).toBe(true);
   });
   it("update_settings takes only the offered cache limits", async () => {
     const { ctx } = fake();

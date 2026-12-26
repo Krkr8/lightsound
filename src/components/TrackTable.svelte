@@ -4,7 +4,7 @@
   import type { Track } from "../lib/ipc";
   import { player } from "../lib/player.svelte";
   import { likes } from "../lib/likes.svelte";
-  import { addOrSave, goToUri, openSongMenu, openSongMenuAt } from "../lib/actions";
+  import { addOrSave, goToUri, openSongMenu, openSongMenuAt, saveLabel } from "../lib/actions";
   import type { MenuItem } from "../lib/menu.svelte";
   import { RowDrag } from "../lib/rowDrag.svelte";
   import { NONE, select, selectAll, type Selection } from "../lib/selection";
@@ -348,13 +348,13 @@
           {#if extra}<span class="ellipsis">{extra(t)}</span>
           {:else if t.album?.uri}
             <button class="link" tabindex={tab} onclick={(e) => { e.stopPropagation(); goToUri(t.album?.uri); }} ondblclick={(e) => e.stopPropagation()}>{t.album.name}</button>
-          {:else}{t.album?.name ?? ""}{/if}
+          {:else}<span class="ellipsis">{t.album?.name ?? ""}</span>{/if}
         </span>
       {/if}
       {#if cols.added}<span class="muted" role="gridcell" data-region={r("row-col4", i)}><span class="ellipsis">{addedAt[i] ? formatAddedAt(addedAt[i]) : ""}</span></span>{/if}
       <span class="last" role="gridcell" data-region={r("row-last", i)}>
         {#if !t.is_local}
-          <button class="add" class:on={liked} tabindex={tab} aria-label={liked ? "Add to playlist" : "Add to Liked Songs"}
+          <button class="add" class:on={liked} tabindex={tab} aria-label={saveLabel(t.uri, liked)}
             onclick={(e) => { e.stopPropagation(); addOrSave(t.uri, e.currentTarget); }} ondblclick={(e) => e.stopPropagation()}>
             <SavedIcon saved={liked} />
           </button>
