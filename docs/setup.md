@@ -6,8 +6,8 @@ LightSound brings its own, and on Windows it uses WebView2.
 
 ## 1. Create a Spotify Client ID
 
-Spotify only lets small apps like LightSound connect with an ID that belongs to the user. It's
-free.
+Spotify lets a small app work for the person who registered it and up to five others, so everyone
+who uses LightSound registers their own. It's free.
 
 1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and sign in
    with your Spotify account.
@@ -40,10 +40,10 @@ rename it in Settings), so you can also start music on it from your phone.
 
 ## The optional second sign-in
 
-Spotify's Web API doesn't give personal apps an artist's popular songs, how often a song has been
-played, or the songs of a few playlists. (Playlists of other people work without this since December 2026.) Step 2 (also under **Settings → Account**) signs
-in a second time, using the client ID of Spotify's own desktop app, and reads those things
-from Spotify's internal servers. This is an unofficial path: Spotify may block it, and its terms
+Spotify's Web API doesn't give apps in its Personal tier an artist's popular songs, how often a
+song has been played, or the songs of a few playlists. (Other people's playlists work without this
+since December 2026.) Step 2 (also under **Settings → Account**) signs in a second time, using the
+client ID of Spotify's own desktop app, and reads those things from Spotify's internal servers. This is an unofficial path: Spotify may block it, and its terms
 may not allow it. Skip it if that bothers you; playback and everything else work without it.
 
 ## If something goes wrong
@@ -62,13 +62,12 @@ connection to download Widevine. Restart LightSound once you're online.
 Electron app such as VS Code, run `env -u CHROME_DESKTOP lightsound`. The menu entry and the
 installed command already do this.
 
-**"Spotify is limiting requests until HH:MM"**: your Client ID used up Spotify's daily quota for
-development-mode apps. LightSound stops background requests until the time shown, and everything
-works again afterwards.
+**"Spotify is limiting requests until HH:MM"**: your Client ID used up a request limit of
+Spotify's. LightSound stops background requests until the time shown, and everything works again
+afterwards. Spotify counts all Client IDs of one account together, so a new one doesn't help.
 
-**Your account isn't allowed to use the app**: in development mode, Spotify only lets the
-account that created the Client ID, plus the few users you add under **User Management** in the
-dashboard, use it. Use the account that made the Client ID, or add the other account there.
+**Your account isn't allowed to use the app**: Spotify only lets the account that created the
+Client ID use it, plus up to five others you add under **User Management** in the dashboard. Use the account that made the Client ID, or add the other account there.
 
 ## Logging out
 

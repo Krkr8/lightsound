@@ -74,7 +74,7 @@ export function installError(e: unknown): string {
 export function friendlyUpdateError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
   const code = (e as { code?: unknown } | null)?.code;
-  if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_TIMED_OUT|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(`${msg} ${code ?? ""}`))
+  if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_TIMED_OUT|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|due to timeout/i.test(`${msg} ${code ?? ""}`))
     return "Couldn't reach GitHub. Check your internet connection and try again.";
   if (/exit code 12[67]|pkexec|dismissed|not authori[sz]ed|authentication/i.test(msg))
     return "The update was cancelled, or permission to install it was refused.";

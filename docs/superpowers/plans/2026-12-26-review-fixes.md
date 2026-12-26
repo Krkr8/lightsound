@@ -297,25 +297,25 @@ drop `kept`.
 
 **Files:** `core/minisign.ts` (new, pure), `electron/verifyUpdate.ts` (new), `electron/updater-backend.ts`, `.github/workflows/release.yml`.
 
-**Produces:** `verifyMinisign(file: Uint8Array, signature: string, publicKey: string): boolean`.
+**Produces:** `verifyMinisign(digest, signature, publicKey, ed25519): { file, version }`, which throws when the signature doesn't match.
 
-- [ ] The release job signs the deb and rpm with the key that already signs the Windows files (`tauri signer sign`); the
+- [x] The release job signs the deb and rpm with the key that already signs the Windows files (`tauri signer sign`); the
   app checks the `.sig` against the public key in `tauri.conf.json` before it installs. No new key or secret.
-- [ ] Tests: a signature made with a throwaway key; a changed byte, a wrong key and a missing `.sig` are refused. Check
+- [x] Tests: a signature made with a throwaway key; a changed byte, a wrong key and a missing `.sig` are refused. Check
   against the published 1.4.0 Windows signature.
 
 ### Task 5.2: Tighter shell and release job [s-frame, s-actions]
 
 **Files:** `electron/main.ts`, `electron/security.ts`, `electron-builder.yml`, both workflows, `.github/dependabot.yml`.
 
-- [ ] Commands are accepted only from the main frame. Unused Electron features ("fuses") are off.
-- [ ] Outside actions are pinned to a commit; Dependabot keeps npm, cargo and actions current.
+- [x] Commands are accepted only from the main frame. Unused Electron features ("fuses") are off.
+- [x] Outside actions are pinned to a commit; Dependabot keeps npm, cargo and actions current.
 
 ### Task 5.3: The project page [p-page]
 
 **Files:** `README.md`, `docs/screenshot.webp`, `.github/ISSUE_TEMPLATE/bug.yml`.
 
-- [ ] A picture of the preview, a bug form that asks for the copied details, and texts that match Spotify's December rules.
+- [x] A picture of the preview, a bug form that asks for the copied details, and texts that match Spotify's December rules.
 
 ---
 

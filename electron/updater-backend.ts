@@ -2,7 +2,9 @@ import { app } from "electron";
 import { autoUpdater } from "electron-updater";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import tauri from "../src-tauri/tauri.conf.json";
 import { detectPackageKind, hasPrivilegeTool, type UpdateBackend } from "../core/updater";
+import { verifyUpdate } from "./verifyUpdate";
 
 export const canElevate = () => hasPrivilegeTool(process.env.PATH, existsSync);
 
@@ -11,12 +13,14 @@ export function electronUpdaterBackend(): UpdateBackend {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   const kind = detectPackageKind(() => readFileSync(join(process.resourcesPath, "package-type"), "utf8"));
+  let version = "";
   let progress: ((downloaded: number, total: number) => void) | null = null;
   autoUpdater.on("download-progress", (p) => progress?.(p.transferred, p.total));
   return {
     kind,
     async check() {
       const r = await autoUpdater.checkForUpdates();
+      version = r?.updateInfo.version ?? "";
       const notes = r?.updateInfo.releaseNotes;
       return {
         available: r?.isUpdateAvailable ?? false,
@@ -27,7 +31,8 @@ export function electronUpdaterBackend(): UpdateBackend {
     async download(onProgress) {
       progress = onProgress;
       try {
-        await autoUpdater.downloadUpdate();
+        const [file] = await autoUpdater.downloadUpdate();
+        await verifyUpdate(file, version, tauri.plugins.updater.pubkey);
       } finally {
         progress = null;
       }

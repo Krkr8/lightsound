@@ -1,10 +1,10 @@
-import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, screen, session, shell, webFrameMain, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Tray, components, dialog, ipcMain, safeStorage, screen, session, shell, webFrameMain, type IpcMainInvokeEvent } from "electron";
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { arch, homedir, release } from "node:os";
 import { join } from "node:path";
 import { dispatch, toEnvelope } from "../core/bridge";
-import { allowPermission, startupFailureMessage } from "./security";
+import { allowPermission, fromOurPage, startupFailureMessage } from "./security";
 import { LyricsClient } from "../core/lyrics";
 import { MetadataClient } from "../core/metadata/client";
 import { ConnectClient } from "../core/connect";
@@ -157,25 +157,24 @@ const ctx: Ctx = {
   }),
 };
 
-/** Only accept IPC from the main frame of our own window. */
-function trusted(sender: WebContents): boolean {
-  return !!win && sender === win.webContents;
-}
+/** Where the interface is served; set before its window opens. */
+let ownOrigin: string | null = null;
+const trusted = (e: IpcMainInvokeEvent): boolean => !!win && e.sender === win.webContents && fromOurPage(e.senderFrame, ownOrigin);
 
 function registerIpc(): void {
   ipcMain.handle("ls:invoke", (e, cmd, args) => {
-    if (!trusted(e.sender)) return { ok: false, error: "Untrusted sender" };
+    if (!trusted(e)) return { ok: false, error: "Untrusted sender" };
     return toEnvelope(dispatch(registry, ctx, cmd, args));
   });
   ipcMain.handle("ls:open-external", (e, url) => {
-    if (trusted(e.sender)) openExternal(String(url));
+    if (trusted(e)) openExternal(String(url));
   });
   ipcMain.handle("ls:version", (e) => {
-    if (!trusted(e.sender)) throw "Untrusted sender";
+    if (!trusted(e)) throw "Untrusted sender";
     return app.getVersion();
   });
   ipcMain.handle("ls:fullscreen", (e, on) => {
-    if (trusted(e.sender)) win?.setFullScreen(!!on);
+    if (trusted(e)) win?.setFullScreen(!!on);
   });
 }
 
@@ -218,7 +217,7 @@ async function createWindow(): Promise<void> {
     closeServer = server.close;
     url = `http://127.0.0.1:${server.port}/index.html`;
   }
-  const origin = new URL(url).origin;
+  const origin = (ownOrigin = new URL(url).origin);
 
   const ses = session.defaultSession;
   // No spell checking. Turning it off is not enough: Chromium still downloads its dictionary from

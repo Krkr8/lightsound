@@ -7,6 +7,10 @@ Spotify's desktop app, with its own name, icon, colours and font (Poppins).
 
 LightSound is an independent project. It is not made, endorsed or supported by Spotify.
 
+![A playlist in LightSound, with the library on the left and the playing song on the right](docs/screenshot.webp)
+
+The picture shows the interface with made-up music.
+
 ## What it does
 
 - Your library: playlists, albums, artists and Liked Songs, with sorting, filtering and list or
@@ -30,8 +34,9 @@ LightSound is an independent project. It is not made, endorsed or supported by S
 ## What you need
 
 - **Spotify Premium.** Spotify only allows playback in third-party apps for Premium accounts.
-- **Your own Spotify Client ID** (free, takes two minutes). Spotify asks every app in
-  development mode to use the user's own ID:
+- **Your own Spotify Client ID** (free, takes two minutes). An app in Spotify's Personal tier
+  (called development mode until December 2026) works for its owner and up to five people they
+  add, so everyone uses their own ID:
   1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and create
      an app.
   2. Tick **Web API** and **Web Playback SDK**, and add this redirect URI exactly:
@@ -52,8 +57,8 @@ missing. Windows 10 hasn't been tested.
 Download the `.deb` or `.rpm` from the
 [Releases page](https://github.com/Krkr8/lightsound/releases) and install it with your package
 manager (`sudo apt install ./light-sound_*.deb` or `sudo dnf install ./light-sound-*.rpm`). The
-command is `lightsound`. Later versions arrive through the app's update button, which asks for
-your password to install the new package.
+command is `lightsound`. Later versions arrive through the app's update button. It checks that
+the package is signed by LightSound, then asks for your password to install it.
 
 On Windows, download `LightSound_<version>_x64-setup.exe` from the same page and run it. It
 installs for your user only. The installer isn't code-signed, so SmartScreen may stop it: click
@@ -72,17 +77,19 @@ second sign-in (below) has to be done again.
 
 LightSound asks for one sign-in: your Spotify account, through your own Client ID. A second,
 optional sign-in, "artist and playlist details" in Settings, unlocks things Spotify's Web
-API doesn't return to personal apps: an artist's popular songs and monthly
-listeners, how often a song has been played, and the few playlists it doesn't open to apps. (Since December 2026
-other people's playlists work without it.) It uses the client ID of Spotify's own desktop app and
-Spotify's internal endpoints, an unofficial path that Spotify may block or that its terms may
-not allow. Without it, the Artist page hides Popular, monthly listeners and play counts are left out, and those playlists say "Connect artist and
-playlist details in Settings to see this." Playback doesn't depend on it.
+API doesn't return to apps in the Personal tier: an artist's popular songs and monthly
+listeners, how often a song has been played, and the few playlists it doesn't open to apps.
+Other people's playlists work without it since December 2026. The second sign-in uses the client
+ID of Spotify's own desktop app and Spotify's internal endpoints, an unofficial path that Spotify
+may block or that its terms may not allow. Without it, the Artist page hides Popular, monthly
+listeners and play counts are left out, and those playlists say "Connect artist and playlist
+details in Settings to see this." Playback doesn't depend on it.
 
 ## Spotify's request limit
 
-Apps in development mode share a daily request quota that Spotify doesn't publish. When it runs
-out, Spotify refuses requests for many hours. LightSound keeps its own background requests to
+Spotify limits how many requests the apps of one developer account may send, all of that
+account's Client IDs together, and doesn't publish the number. When it runs out, Spotify can refuse
+requests for many hours, and a new Client ID doesn't help. LightSound keeps its own background requests to
 about 150 an hour (the 0.x version made about 720): it checks for playback on other devices
 every 45 seconds while the window is open and idle, when a song on another device ends, every 60 seconds while this computer plays,
 and not at all while the window is hidden or minimized and nothing plays. If Spotify does limit requests, the
