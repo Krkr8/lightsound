@@ -68,8 +68,12 @@ export class Page {
     return p;
   }
 
+  /** The app is there and has its first answers: whose library it is, the playlists, what is liked. */
   #started = () =>
-    this.until(() => (window as unknown as { __lsNav?: unknown }).__lsNav !== undefined && !!document.querySelector(".app, .wrap"), "the preview to start");
+    this.until(() => {
+      const w = window as unknown as { __lsNav?: unknown; previewQuiet?(): number };
+      return w.__lsNav !== undefined && !!document.querySelector(".app, .wrap") && w.previewQuiet!() > 50;
+    }, "the preview to start");
 
   /** Starts the app again; the page's storage stays. */
   async reload(): Promise<void> {
@@ -149,8 +153,15 @@ export class Page {
   async hover(t: Target): Promise<void> {
     await this.#mouse("mouseMoved", await this.#point(t));
   }
-  /** Clicks where a user would: whatever is on top at the element's middle gets it. */
+  /**
+   * Clicks where a user would: whatever is on top at the element's middle gets it. Waits for a disabled
+   * button first (Play is one until the songs are there), because a click on it does nothing.
+   */
   async click(t: Target, o: Mods & { right?: boolean; double?: boolean } = {}): Promise<void> {
+    await this.see(t);
+    for (const end = Date.now() + PATIENCE; await this.#run(`${this.#all(t)}[0]?.matches(":disabled") ?? false`); await pause(25)) {
+      if (Date.now() > end) throw new Error(`Waited too long for ${JSON.stringify(t)} to be enabled.`);
+    }
     const at = await this.#point(t);
     await this.#mouse("mouseMoved", at);
     const button = o.right ? "right" : "left";

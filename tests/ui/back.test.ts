@@ -17,7 +17,8 @@ describe("Back", () => {
     await p.go({ name: "liked" });
     await p.see(ROW);
     await scrollTo(2600);
-    await p.until(() => (window as never as { previewCalls: { args: { offset: number } }[] }).previewCalls.some((c) => c.args?.offset === 50), "the next page");
+    // Until its answer is in the list, the page is too short to scroll further.
+    await p.until(() => document.querySelector("main [aria-rowcount='101']"), "the next page");
     await scrollTo(4200);
     await p.until(() => document.querySelector("[aria-rowindex='80']"), "row 80");
     const asked = await likedAsked(p);

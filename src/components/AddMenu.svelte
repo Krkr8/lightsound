@@ -13,20 +13,23 @@
   let el = $state<HTMLDivElement | null>(null);
   let q = $state("");
   const cur = $derived(addMenu.current!);
-  const mine = $derived(
-    library.playlists.filter((p) => p.owner.id === library.me?.id && p.name.toLowerCase().includes(q.trim().toLowerCase())),
-  );
+  const own = $derived(library.playlists.filter((p) => p.owner.id === library.me?.id));
+  const mine = $derived(own.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())));
   const top = $derived(Math.max(8, Math.min(cur.top, window.innerHeight - 420)));
   const left = $derived(Math.max(8, Math.min(cur.left, window.innerWidth - 308)));
   const liked = $derived(cur.uris.every((u) => likes.has(u)));
   /** How many of the songs each playlist has already, as far as that is known here. */
   let has = $state.raw(new Map<string, number>());
+  // Not only when the menu opens: right after a start the playlists can still be on their way.
+  $effect(() => {
+    let open = true;
+    void holding(own.map((p) => p.id), cur.uris).then((found) => { if (open) has = found; });
+    return () => { open = false; };
+  });
 
   onMount(() => {
     el?.querySelector("input")?.focus();
     likes.ensure(cur.uris);
-    const own = library.playlists.filter((p) => p.owner.id === library.me?.id).map((p) => p.id);
-    void holding(own, cur.uris).then((found) => { has = found; });
     const down = (e: PointerEvent) => { if (el && !el.contains(e.target as Node)) addMenu.close(); };
     window.addEventListener("pointerdown", down);
     return () => window.removeEventListener("pointerdown", down);
