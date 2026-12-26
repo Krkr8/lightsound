@@ -315,7 +315,7 @@ export class MetadataClient {
     const end = offset + page.length;
     const found = await this.tracksOrNull(page.map((s) => idToGid(s.uri.split(":")[2])));
     return {
-      items: found.flatMap((t, i) => (t ? [{ ...t, added_at: page[i].added }] : [])),
+      items: found.flatMap((t, i) => (t ? [{ ...t, added_at: page[i].added, position: offset + i }] : [])),
       total: all.length,
       offset,
       limit,

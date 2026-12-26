@@ -108,6 +108,7 @@ describe("MetadataClient", () => {
     expect(trackPaths(seen)).toEqual(uris.slice(10, 30).map((u) => idToGid(u.split(":")[2])));
     expect(page).toMatchObject({ total: 50, offset: 10, limit: 20, next: "metadata:30" });
     expect(page.items).toHaveLength(20);
+    expect(page.items.map((t) => t.position)).toEqual(page.items.map((_, i) => 10 + i));
     expect(page.items.map((t) => t.added_at)).toEqual(playlistSongs(PLAYLIST).slice(10, 30).map((s) => s.added));
     expect(playlistSongs(PLAYLIST)[0].added).toBe("2026-11-06T05:02:41.791Z");
 

@@ -54,6 +54,14 @@ export interface Ctx {
   signIn(o: Pick<SignInOptions, "clientId" | "scopes" | "redirectPath" | "cancel"> & { kind: TokenKind }): Promise<Token>;
   login: LoginGate;
   updater: Pick<Updater, "check" | "install">;
+  /** `spotify:` links of the desktop (the installed Linux app only). */
+  links?: {
+    /** The link the app was started with, or was given since; each once. */
+    take(): string | null;
+    /** Whether the desktop opens such links here. */
+    ours(): Promise<boolean>;
+    makeOurs(): Promise<void>;
+  };
   /**
    * Restarts the whole app. A rename needs it: a second SDK player in the same page (or a page
    * reload) registers under the new name but never becomes playable; a fresh start does. Logging
@@ -495,7 +503,7 @@ export const registry: Record<string, Command> = {
       requireMetadata(ctx);
       return ctx.meta.playlistTracks(id, offset, META_PAGE);
     }
-    const tracks = { ...page, items: page.items.map(playlistItemTrack).filter((t) => t !== null) };
+    const tracks = { ...page, items: page.items.map((it, i) => playlistItemTrack(it, page.offset + i)).filter((t) => t !== null) };
     switch (playlistSource(offset, tracks.items.length === 0, ctx.tokens.load("metadata") !== null)) {
       case "web":
         return tracks;
@@ -511,6 +519,7 @@ export const registry: Record<string, Command> = {
   followed_artists: async (a, ctx) => ctx.api.followedArtists(optStr(a, "after")),
   album: async (a, ctx) => ctx.api.album(str(a, "id")),
   album_tracks: async (a, ctx) => ctx.api.albumTracks(str(a, "id"), num(a, "offset", 0)),
+  track: async (a, ctx) => ctx.api.track(str(a, "id")),
   artist: async (a, ctx) => ctx.api.artist(str(a, "id")),
   artist_albums: async (a, ctx) => ctx.api.artistAlbums(str(a, "id"), str(a, "groups"), num(a, "offset", 0)),
   artist_top_tracks: async (a, ctx) => {
@@ -537,8 +546,19 @@ export const registry: Record<string, Command> = {
   remove_from_library: async (a, ctx) => ctx.api.removeFromLibrary(strs(a, "uris")),
   create_playlist: async (a, ctx) => ctx.api.createPlaylist(str(a, "name")),
   add_to_playlist: async (a, ctx) => ctx.api.addToPlaylist(str(a, "playlistId"), strs(a, "uris")),
+  edit_playlist: async (a, ctx) => ctx.api.editPlaylist(str(a, "id"), str(a, "name"), str(a, "description")),
+  remove_from_playlist: async (a, ctx) => ctx.api.removeFromPlaylist(str(a, "id"), strs(a, "uris"), optStr(a, "snapshotId")),
+  move_in_playlist: async (a, ctx) => ctx.api.moveInPlaylist(str(a, "id"), num(a, "from"), num(a, "to"), optStr(a, "snapshotId")),
 
   lyrics: async (a, ctx) => ctx.lyrics.get(str(a, "uri"), str(a, "artist"), str(a, "title"), str(a, "album"), num(a, "durationMs")),
+
+  take_link: async (_a, ctx) => ctx.links?.take() ?? null,
+  /** null: this system can't (Windows, or the app isn't installed). */
+  opens_links: async (_a, ctx) => (ctx.links ? ctx.links.ours() : null),
+  open_links_here: async (_a, ctx) => {
+    await ctx.links?.makeOurs();
+    return ctx.links ? ctx.links.ours() : null;
+  },
 
   // ---- Later tasks ----
   check_update: async (_a, ctx) => ctx.updater.check(),

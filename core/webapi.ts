@@ -264,6 +264,7 @@ export class WebApi {
     fillAlbum(page.items, m.albumToRef(a));
     return page;
   }
+  track = async (id: string, o: Opts = {}) => m.track(await this.getJson(`/tracks/${id}`, o));
   artist = (id: string, o: Opts = {}) =>
     this.#artists.get(id, async () => m.artist(await this.getJson(`/artists/${id}`, o)));
   artistAlbums = (id: string, groups: string, offset = 0, o: Opts = {}) => {
@@ -339,5 +340,30 @@ export class WebApi {
   /** Appends tracks to a playlist the user owns, 100 per request (the API's limit). */
   async addToPlaylist(id: string, uris: string[], o: Opts = {}) {
     for (const c of chunks(uris, 100)) await this.run("POST", `/playlists/${id}/items`, { uris: c }, o);
+  }
+  /** New name and description. Spotify ignores an empty description; a space clears it. */
+  editPlaylist = (id: string, name: string, description: string, o: Opts = {}) =>
+    this.run("PUT", `/playlists/${id}`, { name, description: description.trim() || " " }, o);
+  /**
+   * Takes songs out of a playlist, every copy of each. `snapshot`: the version of the playlist they
+   * were seen in. Returns the new version.
+   */
+  async removeFromPlaylist(id: string, uris: string[], snapshot: string | null, o: Opts = {}): Promise<string | null> {
+    for (const c of chunks(uris, 100)) {
+      snapshot = await this.changePlaylist("DELETE", id, { items: c.map((uri) => ({ uri })) }, snapshot, o);
+    }
+    return snapshot;
+  }
+  /** Moves the song at `from` so that it ends up at `to`. Returns the new version of the playlist. */
+  moveInPlaylist = (id: string, from: number, to: number, snapshot: string | null, o: Opts = {}): Promise<string | null> =>
+    this.changePlaylist("PUT", id, { range_start: from, insert_before: to > from ? to + 1 : to, range_length: 1 }, snapshot, o);
+  private async changePlaylist(method: Method, id: string, body: object, snapshot: string | null, o: Opts): Promise<string | null> {
+    const text = await this.send(method, `/playlists/${id}/items`, snapshot ? { ...body, snapshot_id: snapshot } : body, o);
+    try {
+      const now = (JSON.parse(text) as { snapshot_id?: unknown }).snapshot_id;
+      return typeof now === "string" ? now : null;
+    } catch {
+      return null; // The change was made; the next look at the playlist tells its version.
+    }
   }
 }
