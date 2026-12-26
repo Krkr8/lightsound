@@ -31,9 +31,11 @@ const engineStatus: EngineStatus = ({
   error: { state: "error", message: "The player stopped. Restarting…" },
 } as Record<string, EngineStatus>)[params.get("engine") ?? ""] ?? { state: "ready" };
 let settings: Settings = {
-  client_id: "0123456789abcdef0123456789abcdef", bitrate: 320, normalisation: true, cache_size_mb: 1024, disk_cache_mb: 150,
+  client_id: "0123456789abcdef0123456789abcdef", disk_cache_mb: 150,
   close_to_tray: true, volume: 40000, device_name: null,
 };
+
+let autostart = false;
 
 const art = (hue: number) =>
   "data:image/svg+xml;utf8," +
@@ -214,12 +216,16 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
   switch (cmd) {
     case "auth_status": {
       const done = !onboarding && !loggedOut;
-      return { hasClientId: done, streaming: done, streamingSaved: done, needsReconnect: done && needsReconnect, library: done };
+      return { hasClientId: done, streaming: done, streamingSaved: done, needsReconnect: done && needsReconnect, library: done, keepsSignIn: !params.has("noKeyring") };
     }
     case "connect_playback": await sleep(1000); return null;
     case "connect_library": await sleep(2000); needsReconnect = false; return null;
     case "engine_status": return engineStatus;
     case "get_settings": return settings;
+    case "autostart": return autostart;
+    case "set_autostart": return (autostart = Boolean(args.on));
+    case "report": return "LightSound preview\nNo errors since the start.";
+    case "log_error": return;
     case "lyrics": {
       // Made-up demo lines; every third song has none, every fifth only unsynced text.
       const n = allTracks.findIndex((t) => t.uri === args.uri);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { Shuffle } from "@lucide/svelte";
   import { player } from "../../lib/player.svelte";
   import { queue } from "../../lib/queue.svelte";
@@ -15,6 +15,11 @@
   onMount(() => { queue.show(player.shown.trackUri); home.load(); });
   const now = $derived(queue.data?.currently_playing ?? null);
   const upNext = $derived(queue.data?.queue ?? []);
+  // The song from last time was only shown, so Spotify's queue was empty until it started.
+  const playing = $derived(player.state.playing);
+  $effect(() => {
+    if (playing) untrack(() => { if (queue.data && !now) queue.changed(); });
+  });
   const from = $derived(contextName(player.state));
 </script>
 

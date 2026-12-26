@@ -5,12 +5,16 @@ import { dispatch } from "../../core/bridge";
 import { LoginGate, registry, type Ctx, type Runtime } from "../../core/commands";
 import { METADATA_CLIENT_ID, NotSignedInError, needsRefresh } from "../../core/auth";
 import { Budget } from "../../core/budget";
+import { LastSong, type LastStore } from "../../core/lastSong";
 import { LyricsClient } from "../../core/lyrics";
 import { MetadataClient } from "../../core/metadata/client";
 import { ConnectClient } from "../../core/connect";
 import { OAuthError, type OAuthCode } from "../../core/oauth";
+import type { PlayerState } from "../../core/models";
 import { Poller } from "../../core/poller";
-import { SettingsStore } from "../../core/settings";
+import { ErrorLog } from "../../core/report";
+import { traySong } from "../../core/trayText";
+import { SettingsStore, limitStore } from "../../core/settings";
 import type { Token, TokenKind } from "../../core/types";
 import { Updater, inertBackend, type UpdateBackend } from "../../core/updater";
 import { WebApi } from "../../core/webapi";
@@ -85,6 +89,17 @@ export function tauriUpdateBackend(version: string, checkUpdate: () => Promise<P
   };
 }
 
+const LAST_KEY = "lightsound.lastSong";
+/** The last song, in the page's own storage. */
+const pageLastStore: LastStore = {
+  load: () => (typeof localStorage === "undefined" ? null : localStorage.getItem(LAST_KEY)),
+  save: (text) => {
+    if (typeof localStorage === "undefined") return;
+    if (text === null) localStorage.removeItem(LAST_KEY);
+    else localStorage.setItem(LAST_KEY, text);
+  },
+};
+
 /** What Rust hands out instead of a token: no refresh token, ever. */
 type PublicToken = { access: string; expiresAt: number; scopes: string[] };
 const KINDS: TokenKind[] = ["webapi", "metadata"];
@@ -125,7 +140,14 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
   });
 
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  let inTray: string | null = null;
+  const showInTray = (song: string | null) => {
+    if (song === inTray) return;
+    inTray = song;
+    d.invoke("tray_song", { song }).catch(() => {});
+  };
   const emit = (event: string, payload: unknown): void => {
+    if (event === "player-state") showInTray(traySong(payload as PlayerState));
     for (const cb of [...(listeners.get(event) ?? [])]) {
       try {
         cb(payload);
@@ -174,9 +196,12 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
   }
 
   const version = await d.version().catch(() => "0.0.0");
-  const budget = new Budget((e, p) => emit(e, p));
+  const budget = new Budget((e, p) => emit(e, p), Date.now, limitStore(settings));
   const api = new WebApi(auth, { budget, fetch: d.fetch });
   const runtime: Runtime = { engineDeviceId: null, remoteActive: false, lastState: null, localState: null };
+  const last = new LastSong(pageLastStore, runtime);
+  last.restore(settings.get().volume);
+  showInTray(traySong(runtime.lastState));
   const poller = new Poller({ api, runtime, emit, budget });
 
   const ctx: Ctx = {
@@ -215,6 +240,12 @@ export async function createBackend(d: TauriDeps): Promise<Backend> {
       }
     },
     login: new LoginGate(),
+    log: new ErrorLog(),
+    about: () => [
+      `LightSound ${version}`,
+      `System: ${typeof navigator === "undefined" ? "unknown" : navigator.userAgent}`,
+    ],
+    last,
     restart: () => {
       // Give the page a moment to disconnect its player and show the notice.
       setTimeout(() => void d.relaunch().catch((e) => console.warn("could not restart:", e)), 800);

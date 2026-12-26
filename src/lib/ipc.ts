@@ -98,9 +98,6 @@ export interface Queue { currently_playing: Track | null; queue: Track[] }
 
 export interface Settings {
   client_id: string | null;
-  bitrate: number;
-  normalisation: boolean;
-  cache_size_mb: number;
   disk_cache_mb: number;
   close_to_tray: boolean;
   volume: number;
@@ -114,6 +111,8 @@ export interface AuthStatus {
   /** Library token predates the player engine (no "streaming" permission): reconnect once. */
   needsReconnect: boolean;
   library: boolean;
+  /** False when this computer can't store the sign-in, so it is gone after closing the app. */
+  keepsSignIn: boolean;
 }
 
 // ---- Milestone 3 contract ----
@@ -165,6 +164,10 @@ export const api = {
   playlistTracks: (id: string, offset = 0) => invoke<Paging<PlaylistTrack>>("playlist_tracks", { id, offset }),
   playContext: (contextUri: string, trackUri?: string) =>
     play("play_context", { contextUri, trackUri: trackUri ?? null }),
+  autostart: () => invoke<boolean | null>("autostart"),
+  setAutostart: (on: boolean) => invoke<boolean | null>("set_autostart", { on }),
+  report: () => invoke<string>("report"),
+  logError: (message: string) => invoke<void>("log_error", { message }),
   togglePlay: () => invoke<void>("toggle_play"),
   next: () => invoke<void>("next"),
   prev: () => invoke<void>("prev"),

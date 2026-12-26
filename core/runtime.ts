@@ -16,6 +16,14 @@ export interface Runtime {
   listFrom?: string | null;
   /** Songs added with "Add to queue" that haven't played yet, oldest first. */
   added?: string[];
+  /** The song shown is the one from last time (`LastSong`): the player here has to be told to load it. */
+  resume?: boolean;
+}
+
+/** Where the song shown in the bar is now. */
+export function positionNow(s: PlayerState): number {
+  const pos = s.positionMs + (s.playing ? Math.max(0, Date.now() - s.updatedAtMs) : 0);
+  return s.durationMs > 0 ? Math.min(pos, s.durationMs) : pos;
 }
 
 /** A plain list has no context of its own; while one of its songs plays, it counts as the page it was started from. */

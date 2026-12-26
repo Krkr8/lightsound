@@ -3,7 +3,7 @@ import { Budget } from "./budget";
 import { errors } from "./oauth";
 import * as m from "./models";
 import { limitMessage } from "./limitText";
-import { ApiError, OFFLINE, RateLimited, REQUEST_MS, WebApi, chunksOf40, encodeQuery, fillAlbum, playBody, retryAfterSecs, volumePercent, withDevice } from "./webapi";
+import { ApiError, OFFLINE, RateLimited, REQUEST_MS, WebApi, chunksOf40, encodeQuery, fillAlbum, limitGroup, playBody, retryAfterSecs, volumePercent, withDevice } from "./webapi";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: string | undefined };
 const ok = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
@@ -29,7 +29,7 @@ describe("helpers", () => {
   it("parses Retry-After", () => {
     expect(retryAfterSecs(null)).toBe(5);
     expect(retryAfterSecs("3")).toBe(3);
-    expect(retryAfterSecs("120")).toBe(30);
+    expect(retryAfterSecs("45")).toBe(45);
     expect(retryAfterSecs("x")).toBe(5);
   });
   it("fillAlbum sets a missing album only", () => {
@@ -299,12 +299,49 @@ describe("call budget", () => {
     tick(600_000);
     expect((await api.me({ automatic: true })).id).toBe("later");
   });
-  it("user calls still go through while rate-limited, and surface the 429 message", async () => {
-    const { api, calls, sleeps } = setup([tooMany("600"), tooMany("600")]);
+  it("asks nothing more of a limited address, and still uses the others", async () => {
+    const { api, calls, sleeps } = setup([tooMany("600"), ok({ tracks: null }), ok({})]);
+    await expect(api.savedTracks()).rejects.toMatchObject({ kind: "rate-limited", message: limitMessage(1_000_000 + 600_000) });
+    await expect(api.savedTracks(50)).rejects.toMatchObject({ kind: "rate-limited", retryAfter: 600 });
+    await api.search("x", ["track"]);
     await expect(api.me({ automatic: true })).rejects.toBeInstanceOf(RateLimited);
-    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", message: limitMessage(1_000_000 + 600_000) });
-    expect(calls).toHaveLength(2);
+    await api.me();
+    expect(calls.map((c) => c.url.split("?")[0])).toEqual(["http://x/me/tracks", "http://x/search", "http://x/me"]);
     expect(sleeps).toEqual([]); // no waiting on a long limit
+  });
+  it("a limit on asking what plays leaves the buttons working", async () => {
+    const { api, calls } = setup([tooMany("600"), ok({})]);
+    await expect(api.currentPlayback({ automatic: true })).rejects.toBeInstanceOf(RateLimited);
+    await api.pauseOn(null);
+    expect(calls).toHaveLength(2);
+  });
+  it("waits as long as Spotify says, up to a minute, and says so from 10 s", async () => {
+    const { api, emit, sleeps } = setup([tooMany("45"), ok({ id: "me1" }), tooMany("9"), ok({ id: "me1" })]);
+    expect((await api.me()).id).toBe("me1");
+    expect(sleeps).toEqual([45_000]);
+    expect(emit).toHaveBeenCalledWith("rate-limited", { until: 1_045_000 });
+    await api.me();
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+  it("a player command isn't carried out half a minute later", async () => {
+    const { api, sleeps, budget } = setup([tooMany("30")]);
+    await expect(api.pauseOn(null)).rejects.toMatchObject({ kind: "rate-limited", retryAfter: 30 });
+    expect(sleeps).toEqual([]);
+    expect(budget.blockedUntil).toBeNull();
+  });
+  it("a used-up quota isn't asked again, however short the wait", async () => {
+    const quota = () => new Response(JSON.stringify({ error: { status: 429, message: "x", reason: "QUOTA_EXCEEDED" } }), { status: 429, headers: { "Retry-After": "3" } });
+    const { api, calls, sleeps, budget } = setup([quota]);
+    await expect(api.me()).rejects.toMatchObject({ kind: "rate-limited", retryAfter: 60 });
+    await expect(api.me()).rejects.toBeInstanceOf(RateLimited);
+    expect(calls).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+    api.newApp();
+    expect(budget.blockedUntil).toBeNull();
+  });
+  it("groups addresses", () => {
+    const groups = [["GET", "/me"], ["GET", "/me/tracks?limit=50"], ["GET", "/me/player/queue"], ["PUT", "/me/player/play?device_id=d"], ["GET", "/albums/x/tracks"], ["GET", "/search?q=a/b"]];
+    expect(groups.map(([method, path]) => limitGroup(method, path))).toEqual(["me", "me/tracks", "me/player", "change me/player", "albums", "search"]);
   });
 });
 

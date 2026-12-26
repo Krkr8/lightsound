@@ -68,6 +68,11 @@ export class TokenStore {
     }
   }
 
+  /** Whether sign-ins outlive the app. */
+  kept(): boolean {
+    return this.cipher.isAvailable();
+  }
+
   load(kind: TokenKind): Token | null {
     const t = this.data[kind];
     return t ? { ...t, scopes: [...t.scopes] } : null;

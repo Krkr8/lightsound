@@ -1,34 +1,35 @@
-/** Keys are the 0.x JSON keys (snake_case) so 0.x and 1.0 read the same file. */
+import type { Limits, LimitStore } from "./budget";
+
+/** Snake_case, as in 0.x: old settings files are still read. What isn't listed here is dropped at the next save. */
 export interface Settings {
   /** The user's own Spotify Web API Client ID. */
   client_id: string | null;
-  /** Streaming bitrate in kbps: 96, 160 or 320. */
-  bitrate: number;
-  normalisation: boolean;
-  cache_size_mb: number;
   close_to_tray: boolean;
   /** 0..=65535. */
   volume: number;
-  engine: string;
   /** Name shown in Spotify Connect; null uses the default. */
   device_name: string | null;
-  /** Most disk space Chromium's cache (played songs, covers) may use, one of `DISK_CACHE_MB`. Not 0.x's cache_size_mb: every old file has 1024 there. */
+  /** Most disk space Chromium's cache (played songs, covers) may use, one of `DISK_CACHE_MB`. */
   disk_cache_mb: number;
   /** Set once the 0.x sign-in has been migrated (1.0 only). */
   migrated_from_legacy: boolean;
+  /** Spotify's limits in force when the app was closed; see `Budget`. */
+  limits: Limits;
+  /** Where the window was (Linux). */
+  window: WindowPlace | null;
 }
+
+export interface WindowPlace { x: number; y: number; width: number; height: number; maximized: boolean }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   client_id: null,
-  bitrate: 320,
-  normalisation: false,
-  cache_size_mb: 1024,
   close_to_tray: false,
   volume: 65535 >> 1,
-  engine: "browser",
   device_name: null,
   disk_cache_mb: 150,
   migrated_from_legacy: false,
+  limits: Object.freeze({}),
+  window: null,
 });
 
 /** The limits offered in Settings. Smaller ones would leave out long songs: one file may take an eighth. */
@@ -52,6 +53,13 @@ export function cleanDeviceName(raw: string): CleanName {
   return { ok: true, value: name };
 }
 
+function place(v: unknown): WindowPlace | null {
+  const o = (v ?? {}) as Partial<Record<keyof WindowPlace, unknown>>;
+  const { x, y, width, height } = o;
+  if (![x, y, width, height].every(Number.isFinite)) return null;
+  return { x, y, width, height, maximized: o.maximized === true } as WindowPlace;
+}
+
 function parse(text: string): Settings {
   let raw: unknown;
   try {
@@ -68,8 +76,16 @@ function parse(text: string): Settings {
     if (ok) out[k] = v;
   }
   if (!DISK_CACHE_MB.includes(out.disk_cache_mb as number)) out.disk_cache_mb = DEFAULT_SETTINGS.disk_cache_mb;
+  out.window = place((raw as Record<string, unknown>).window);
+  out.limits = Object.fromEntries(Object.entries(out.limits ?? {}).filter(([, until]) => typeof until === "number"));
   return out as unknown as Settings;
 }
+
+/** Lets the limits survive a restart. */
+export const limitStore = (settings: SettingsStore): LimitStore => ({
+  load: () => settings.get().limits,
+  save: (limits) => void settings.update({ limits }),
+});
 
 /** Where the JSON text lives: a file on Linux (electron/settingsFile.ts), Rust commands on Windows. */
 export interface SettingsIo {

@@ -92,7 +92,7 @@ class Saved {
 
 export const saved = new Saved();
 
-/** The kept answer while it is younger than `freshMs`, else a new one. An old one still beats an error. */
+/** The kept answer while it is younger than `freshMs`, else a new one. An old one still beats "try again later". */
 export async function kept<T>(key: string, freshMs: number, load: () => Promise<T>): Promise<T> {
   const old = await saved.get<T>(key);
   if (old && Date.now() - old.at < freshMs) return old.value;
@@ -102,7 +102,7 @@ export async function kept<T>(key: string, freshMs: number, load: () => Promise<
     void saved.put(key, value, era);
     return value;
   } catch (e) {
-    if (old && isOffline(e)) return old.value;
+    if (old && isTemporary(e)) return old.value;
     throw e;
   }
 }

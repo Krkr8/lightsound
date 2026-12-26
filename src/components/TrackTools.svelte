@@ -1,23 +1,23 @@
 <script lang="ts">
   import { Search, List, AlignJustify } from "@lucide/svelte";
-  import { TRACK_SORT_LABELS, type TrackSort, type TrackView } from "../lib/trackSort";
+  import { TRACK_SORT_LABELS, type TrackSort } from "../lib/trackSort";
+  import { ui } from "../lib/ui.svelte";
   import SortMenu from "./SortMenu.svelte";
 
   /** Right side of a playlist/album action bar: "Search in playlist" and the sort/view button. */
   let {
     sort = $bindable<TrackSort>("custom"),
-    view = $bindable<TrackView>("list"),
     query = $bindable(""),
     sortable = true,
     searchLabel = "Search in playlist",
-  }: { sort?: TrackSort; view?: TrackView; query?: string; sortable?: boolean; searchLabel?: string } = $props();
+  }: { sort?: TrackSort; query?: string; sortable?: boolean; searchLabel?: string } = $props();
 
   let searching = $state(false);
   let input = $state<HTMLInputElement | null>(null);
   let btn = $state<HTMLButtonElement | null>(null);
   let open = $state(false);
-  const label = $derived(sortable ? TRACK_SORT_LABELS[sort] : view === "compact" ? "Compact" : "List");
-  const Icon = $derived(view === "compact" ? AlignJustify : List);
+  const label = $derived(sortable ? TRACK_SORT_LABELS[sort] : ui.trackView === "compact" ? "Compact" : "List");
+  const Icon = $derived(ui.trackView === "compact" ? AlignJustify : List);
 </script>
 
 {#if sortable}
@@ -45,8 +45,8 @@
     {sort}
     onsort={(s) => (sort = s)}
     views={[{ value: "compact" as const, label: "Compact", icon: AlignJustify }, { value: "list" as const, label: "List", icon: List }]}
-    {view}
-    onview={(v) => (view = v)}
+    view={ui.trackView}
+    onview={(v) => (ui.trackView = v)}
     onclose={() => (open = false)}
   />
 {/if}

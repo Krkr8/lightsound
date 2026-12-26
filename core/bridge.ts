@@ -14,6 +14,7 @@ export async function dispatch(
   try {
     return await registry[name](a, ctx);
   } catch (e) {
+    ctx.log?.add(name, e);
     throw e instanceof Error ? e.message : String(e);
   }
 }

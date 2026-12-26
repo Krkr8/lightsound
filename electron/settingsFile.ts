@@ -1,16 +1,12 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { configDir } from "./configDir";
+import type { LastStore } from "../core/lastSong";
 import type { SettingsIo } from "../core/settings";
 
-/** Default base: `$XDG_CONFIG_HOME` or `~/.config`. */
-export function defaultConfigBase(): string {
-  return process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-}
-
-/** `<base>/lightsound/settings.json`, the file 0.x used too. */
-export function settingsFilePath(base: string = defaultConfigBase()): string {
-  return join(base, "lightsound", "settings.json");
+/** The file 0.x used too. */
+export function settingsFilePath(dir: string = configDir()): string {
+  return join(dir, "settings.json");
 }
 
 /** Reads the file (null when missing) and writes it atomically: temp file, then rename. */
@@ -23,11 +19,19 @@ export function fileSettingsIo(path: string): SettingsIo {
         return null;
       }
     },
-    write(text) {
-      mkdirSync(dirname(path), { recursive: true });
-      const tmp = `${path}.tmp`;
-      writeFileSync(tmp, text);
-      renameSync(tmp, path);
-    },
+    write: (text) => writeWhole(path, text),
   };
+}
+
+/** The last song, next to the settings. */
+export const fileLastStore = (path: string): LastStore => ({
+  load: () => fileSettingsIo(path).read(),
+  save: (text) => (text === null ? rmSync(path, { force: true }) : writeWhole(path, text)),
+});
+
+function writeWhole(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
 }
