@@ -9,6 +9,8 @@ use tauri::State;
 
 pub const SERVICE: &str = "lightsound";
 pub const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
+/// As `TOKEN_MS` in core/auth.ts: a connection can die without a word.
+const TOKEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The two sign-ins. Anything else from the page is refused, so it can't reach other entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,7 +278,10 @@ pub async fn token_request(
     old_refresh: Option<&str>,
     old_scopes: &[String],
 ) -> Result<Token, AuthError> {
-    let resp = reqwest::Client::new()
+    let resp = reqwest::Client::builder()
+        .timeout(TOKEN_TIMEOUT)
+        .build()
+        .map_err(AuthError::http)?
         .post(TOKEN_URL)
         .form(form)
         .send()

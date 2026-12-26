@@ -35,6 +35,8 @@ export interface Track {
   is_playable: boolean | null;
   is_local: boolean;
 }
+/** A song in a playlist, with when it was put there (null where Spotify doesn't say). */
+export type PlaylistTrack = Track & { added_at: string | null };
 export interface Paging<T> { items: T[]; total: number; offset: number; limit: number; next: string | null }
 export interface UserRef { id: string; display_name: string | null; uri: string | null }
 export interface UserProfile { id: string; display_name: string | null; images: Image[] }
@@ -157,7 +159,7 @@ export const api = {
   me: () => invoke<UserProfile>("me"),
   myPlaylists: (offset = 0) => invoke<Paging<PlaylistSummary>>("my_playlists", { offset }),
   playlist: (id: string) => invoke<Playlist>("playlist", { id }),
-  playlistTracks: (id: string, offset = 0) => invoke<Paging<Track>>("playlist_tracks", { id, offset }),
+  playlistTracks: (id: string, offset = 0) => invoke<Paging<PlaylistTrack>>("playlist_tracks", { id, offset }),
   playContext: (contextUri: string, trackUri?: string) =>
     play("play_context", { contextUri, trackUri: trackUri ?? null }),
   togglePlay: () => invoke<void>("toggle_play"),

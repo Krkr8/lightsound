@@ -1,3 +1,5 @@
+import { OFFLINE } from "../../core/webapi";
+
 /**
  * What Spotify answered last time, kept on this computer (IndexedDB) so pages open at once and
  * only what changed is downloaded again. It only ever saves work: when it can't be read or
@@ -6,11 +8,14 @@
 export interface Kept<T> { at: number; value: T }
 
 /** Raise this when the shape of anything kept changes; older entries are then ignored. */
-const FORMAT = 1;
+const FORMAT = 2;
 /** Entries kept; the ones written longest ago go first. */
 const MOST = 200;
 /** Entries over the limit before it tidies up. */
 const SLACK = 20;
+
+/** Spotify couldn't be reached at all, so an old answer beats none. */
+export const isOffline = (e: unknown): boolean => String(e).includes(OFFLINE);
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -94,7 +99,7 @@ export async function kept<T>(key: string, freshMs: number, load: () => Promise<
     void saved.put(key, value, era);
     return value;
   } catch (e) {
-    if (old && String(e).includes("Network error")) return old.value;
+    if (old && isOffline(e)) return old.value;
     throw e;
   }
 }

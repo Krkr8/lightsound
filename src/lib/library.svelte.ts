@@ -7,6 +7,8 @@ import { DAY, kept, listMark, saved, savedFirst } from "./saved";
 
 /** How long a look at Liked Songs' newest song answers for the next one. */
 const MARK_FRESH_MS = 60_000;
+/** The app can stay open for days: after this long, coming back to it reads the library again. */
+export const LIBRARY_FRESH_MS = 30 * 60_000;
 
 interface KeptAlbums { mark: string; albums: SavedAlbum[] }
 const albumsMark = (total: number, first: SavedAlbum | undefined) => listMark(total, first && { added_at: first.added_at, uri: first.album.uri });
@@ -29,8 +31,17 @@ export class LibraryStore {
   loading = $state(false);
   error = $state<string | null>(null);
   #liked: { at: number; mark: Promise<string> } | null = null;
+  #loadedAt: number | null = null;
+
+  /** The window is in view again: picks up what changed elsewhere, if the last look is a while ago. */
+  freshen(): void {
+    if (this.#loadedAt === null || this.loading || Date.now() - this.#loadedAt < LIBRARY_FRESH_MS) return;
+    void this.load();
+    home.load();
+  }
 
   async load(): Promise<void> {
+    this.#loadedAt = Date.now();
     this.loading = true;
     this.error = null;
     // Everything loads at once. A failure in one of these only hides that part.

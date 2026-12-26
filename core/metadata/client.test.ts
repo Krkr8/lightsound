@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { MetadataClient, MetadataError, batchEntries, batchRequest, decodeTrack, gidToId, idToGid, playlistSource, playlistUris } from "./client";
+import { MetadataClient, MetadataError, batchEntries, batchRequest, decodeTrack, gidToId, idToGid, playlistSource, playlistSongs } from "./client";
 import { Message, fields, joinBytes, writeField, writeUint } from "./proto";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -98,7 +98,7 @@ describe("MetadataClient", () => {
   });
 
   it("decodes playlist fixture with paging", async () => {
-    const uris = playlistUris(PLAYLIST);
+    const uris = playlistSongs(PLAYLIST).map((s) => s.uri);
     expect(uris).toHaveLength(50);
     expect(uris[0]).toBe("spotify:track:1o9mAOmNm3wT2NdyGV1Ard");
     const { f, seen } = server((p) => (p.startsWith("/playlist/v2/") ? { status: 200, body: PLAYLIST } : { status: 200, body: BABYDOLL }));
@@ -108,6 +108,8 @@ describe("MetadataClient", () => {
     expect(trackPaths(seen)).toEqual(uris.slice(10, 30).map((u) => idToGid(u.split(":")[2])));
     expect(page).toMatchObject({ total: 50, offset: 10, limit: 20, next: "metadata:30" });
     expect(page.items).toHaveLength(20);
+    expect(page.items.map((t) => t.added_at)).toEqual(playlistSongs(PLAYLIST).slice(10, 30).map((s) => s.added));
+    expect(playlistSongs(PLAYLIST)[0].added).toBe("2026-11-06T05:02:41.791Z");
 
     const last = await c.playlistTracks("37i9dQZF1DXcBWIGoYBM5M", 40, 100);
     expect(last).toMatchObject({ total: 50, offset: 40, next: null });
@@ -197,7 +199,7 @@ describe("batched requests", () => {
   });
 
   it("lists a playlist page with two requests, later pages with one, in playlist order", async () => {
-    const uris = playlistUris(PLAYLIST);
+    const uris = playlistSongs(PLAYLIST).map((s) => s.uri);
     const { c, paths, batches } = batching((u) => (u === uris[0] ? CREEP : u === uris[1] ? null : BABYDOLL));
     expect(c.hasPlaylist(PL)).toBe(false);
     const first = await c.playlistTracks(PL, 0, 30);

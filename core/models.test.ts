@@ -31,6 +31,7 @@ describe("models", () => {
   it("a local track has no id", () => {
     const p = m.paging(fx("playlist_items.json"), m.playlistItem);
     const local = m.playlistItemTrack(p.items[3])!;
+    expect(m.playlistItemTrack(p.items[0])!.added_at).toBe(p.items[0].added_at);
     expect(local.is_local).toBe(true);
     expect(local.id).toBeNull();
     expect(local.artists[0].uri).toBeNull();

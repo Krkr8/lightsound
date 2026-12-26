@@ -34,6 +34,8 @@ export const METADATA_SCOPES = [
 ];
 
 type Fetch = typeof fetch;
+/** Longer than other requests get: an answer that comes too late may hold the only copy of the new refresh token. */
+export const TOKEN_MS = 30_000;
 const nowSecs = () => Math.floor(Date.now() / 1000);
 
 /** Scopes the Web Playback SDK wants that this token lacks. */
@@ -70,6 +72,7 @@ export async function tokenRequest(
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(form).toString(),
+      signal: AbortSignal.timeout(TOKEN_MS),
     });
     body = await res.text();
   } catch (e) {
