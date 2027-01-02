@@ -42,7 +42,7 @@ souvlaki = { version = "0.9", default-features = false }
 # Already part of tauri; used directly for WebView2's memory target (lib.rs).
 webview2-com = "0.39"
 windows-core = "0.62"
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell", "Win32_Foundation"] }
 
 [profile.release]
 codegen-units = 1
